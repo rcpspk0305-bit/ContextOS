@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from contextos.a2a.router import router as a2a_router
 from contextos.api.routes import router as api_router
 from contextos.api.websocket import router as ws_router
 
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(ws_router)
+    app.include_router(a2a_router)
 
     return app
 
