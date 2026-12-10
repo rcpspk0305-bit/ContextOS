@@ -63,4 +63,30 @@ class ApprovalPolicy:
             details=f"Resource: {approval_request.affected_resource} Decision: {decision.value}"
         )
 
+    def record_rule_decision(
+        self,
+        rule_id: str,
+        canonical_ref: str,
+        action: str,
+        actor: str,
+        previous_status: str,
+        new_status: str,
+        rationale: Optional[str] = None,
+    ) -> None:
+        """Record an auditable human governance decision on a procedural rule."""
+        detail_parts = [
+            f"rule_id={rule_id}",
+            f"canonical_ref={canonical_ref}",
+            f"actor={actor}",
+            f"transition={previous_status}->{new_status}",
+        ]
+        if rationale:
+            detail_parts.append(f"rationale={rationale}")
+        db_mod.db.log_audit(
+            agent_id=actor,
+            action=f"rule.{action}",
+            status=new_status,
+            details="; ".join(detail_parts),
+        )
+
 approval_policy = ApprovalPolicy()

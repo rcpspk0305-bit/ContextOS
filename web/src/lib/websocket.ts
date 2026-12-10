@@ -15,7 +15,7 @@ class RealtimeEventBus {
   }
 
   connect() {
-    const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/api/events/ws';
+    const wsUrl = import.meta.env.VITE_WS_URL || 'ws://127.0.0.1:8000/ws/events';
     try {
       this.ws = new WebSocket(wsUrl);
 

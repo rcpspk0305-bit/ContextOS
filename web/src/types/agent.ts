@@ -63,7 +63,10 @@ export type EventType =
   | 'context.generated'
   | 'agent.paused'
   | 'agent.completed'
-  | 'agent.failed';
+  | 'agent.failed'
+  | 'graph.consolidation_completed'
+  | 'graph.rule_promoted'
+  | 'graph.rule_archived';
 
 export interface AgentEvent {
   id: string;

@@ -22,8 +22,10 @@ from contextos.memory.adapters import (
 )
 from contextos.context.compiler import context_compiler
 from contextos.memory.code_graph import code_graph_indexer
+from contextos.memory.consolidator import procedural_consolidator
 from contextos.memory.knowledge_graph import knowledge_graph
-from contextos.models.graph import KGNodeStatus
+from contextos.models.graph import ConsolidationReport, KGNodeKind, KGNodeStatus
+from contextos.runtime.event_bus import event_bus
 from contextos.models.analytics import (
     TokenRecord,
     AnalyticsSummary,
@@ -440,16 +442,165 @@ def get_knowledge_graph(
     }
 
 @router.post("/graph/reindex")
-def reindex_code_graph(req: Optional[ReindexGraphRequest] = None):
+async def reindex_code_graph(req: Optional[ReindexGraphRequest] = None):
     payload = req or ReindexGraphRequest()
     try:
-        return code_graph_indexer.index_workspace(
+        result = code_graph_indexer.index_workspace(
             target_path=payload.target_path,
             commit_sha=payload.commit_sha,
         )
+        await event_bus.emit(
+            EventEnvelope(
+                agent_id="system",
+                session_id="default_session",
+                type=EventType.MEMORY_WRITE,
+                payload={"action": "graph.reindexed", **result},
+            )
+        )
+        return result
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+class ConsolidateGraphRequest(BaseModel):
+    min_occurrences: int = 2
+    window_days: int = 30
+    dry_run: bool = False
+
+
+class RuleApproveRequest(BaseModel):
+    expected_version: Optional[int] = None
+    approver: str = "operator"
+    rationale: Optional[str] = None
+
+
+class RuleArchiveRequest(BaseModel):
+    expected_version: Optional[int] = None
+    actor: str = "operator"
+    rationale: Optional[str] = None
+
+
+@router.post("/graph/consolidate", response_model=ConsolidationReport)
+async def consolidate_graph_rules(req: Optional[ConsolidateGraphRequest] = None):
+    payload = req or ConsolidateGraphRequest()
+    try:
+        report = procedural_consolidator.consolidate(
+            min_occurrences=payload.min_occurrences,
+            window_days=payload.window_days,
+            dry_run=payload.dry_run,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if not payload.dry_run and report.created_count > 0:
+        await event_bus.emit(
+            EventEnvelope(
+                agent_id="system",
+                session_id="default_session",
+                type=EventType.GRAPH_CONSOLIDATION_COMPLETED,
+                payload={
+                    "created_count": report.created_count,
+                    "updated_count": report.updated_count,
+                    "attached_count": report.attached_count,
+                    "created_rule_ids": report.created_rule_ids,
+                },
+            )
+        )
+    return report
+
+
+@router.get("/graph/rules")
+def list_graph_rules(status: Optional[str] = None):
+    status_enum: Optional[KGNodeStatus] = None
+    if status is not None and status.strip():
+        try:
+            status_enum = KGNodeStatus(status.strip().lower())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid rule status '{status}'")
+    rules = knowledge_graph.list_rules(status=status_enum)
+    return {"rules": rules, "total": len(rules)}
+
+
+@router.post("/graph/rules/{rule_id}/approve")
+async def approve_graph_rule(rule_id: str, req: Optional[RuleApproveRequest] = None):
+    payload = req or RuleApproveRequest()
+    existing = knowledge_graph.get_node(rule_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Rule '{rule_id}' not found")
+    expected_version = (
+        payload.expected_version if payload.expected_version is not None else existing.version
+    )
+    try:
+        updated = knowledge_graph.promote_rule(
+            rule_id=existing.id,
+            expected_version=expected_version,
+            approver=payload.approver,
+            rationale=payload.rationale,
+        )
+        await event_bus.emit(
+            EventEnvelope(
+                agent_id=payload.approver,
+                session_id="default_session",
+                type=EventType.GRAPH_RULE_PROMOTED,
+                payload={
+                    "action": "graph.rule_promoted",
+                    "rule_id": updated.id,
+                    "node_id": updated.id,
+                    "canonical_ref": updated.canonical_ref,
+                    "status": updated.status.value,
+                    "version": updated.version,
+                    "approver": payload.approver,
+                },
+            )
+        )
+        return updated.model_dump(mode="json")
+    except db_mod.ConcurrencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/graph/rules/{rule_id}/archive")
+async def archive_graph_rule(rule_id: str, req: Optional[RuleArchiveRequest] = None):
+    payload = req or RuleArchiveRequest()
+    existing = knowledge_graph.get_node(rule_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Rule '{rule_id}' not found")
+    expected_version = (
+        payload.expected_version if payload.expected_version is not None else existing.version
+    )
+    try:
+        updated = knowledge_graph.archive_rule(
+            rule_id=existing.id,
+            expected_version=expected_version,
+            actor=payload.actor,
+            rationale=payload.rationale,
+        )
+        await event_bus.emit(
+            EventEnvelope(
+                agent_id=payload.actor,
+                session_id="default_session",
+                type=EventType.GRAPH_RULE_ARCHIVED,
+                payload={
+                    "action": "graph.rule_archived",
+                    "rule_id": updated.id,
+                    "node_id": updated.id,
+                    "canonical_ref": updated.canonical_ref,
+                    "status": updated.status.value,
+                    "version": updated.version,
+                    "actor": payload.actor,
+                },
+            )
+        )
+        return updated.model_dump(mode="json")
+    except db_mod.ConcurrencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 

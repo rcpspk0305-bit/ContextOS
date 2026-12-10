@@ -395,10 +395,10 @@ def create_mcp_server() -> FastMCP:
         """Upsert a knowledge graph memory node (adr/failure/rule/task) and link it to a code symbol/file."""
         kind_enum = KGNodeKind(source_kind.lower())
         rel_enum = KGRelation(relation.lower())
-        # Enforce human-approval rule: new rules default to proposed unless explicitly approved separately
+        # Enforce human-gated Tier-0 invariant: agents over MCP can NEVER self-approve rules.
         status_enum = (
             KGNodeStatus.PROPOSED
-            if kind_enum == KGNodeKind.RULE and status.lower() != "active"
+            if kind_enum == KGNodeKind.RULE
             else KGNodeStatus(status.lower())
         )
         src_node = knowledge_graph.upsert_node(
@@ -416,6 +416,20 @@ def create_mcp_server() -> FastMCP:
         return {
             "node": src_node.model_dump(mode="json"),
             "edge": edge.model_dump(mode="json"),
+        }
+
+    # 20. contextos_list_proposed_rules (read-only; agents cannot self-approve)
+    @mcp.tool()
+    async def contextos_list_proposed_rules(limit: int = 50) -> Dict[str, Any]:
+        """List proposed procedural rules awaiting human approval (read-only)."""
+        clamped_limit = max(1, min(limit, 200))
+        rules = knowledge_graph.list_rules(
+            status=KGNodeStatus.PROPOSED,
+            limit=clamped_limit,
+        )
+        return {
+            "rules": rules,
+            "total": len(rules),
         }
 
     return mcp

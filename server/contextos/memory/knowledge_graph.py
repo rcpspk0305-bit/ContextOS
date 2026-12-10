@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 import contextos.storage.db as db_mod
+from contextos.approval.policy import approval_policy
 from contextos.config import settings
 from contextos.models.graph import (
     EDGE_RELATION_PRIORITY,
@@ -254,27 +255,237 @@ class KnowledgeGraphService:
             )
         return rule_node, edges
 
+    def promote_rule(
+        self,
+        rule_id: str,
+        expected_version: int,
+        approver: str,
+        rationale: str | None = None,
+    ) -> KGNode:
+        """
+        Promote a proposed rule to status='active' after explicit human approval.
+        Rejects stale expected_version (ConcurrencyConflictError) and invalid state transitions.
+        """
+        existing = db_mod.db.get_kg_node(rule_id)
+        if existing is None:
+            raise LookupError(f"Rule '{rule_id}' not found")
+        if existing.kind != KGNodeKind.RULE:
+            raise ValueError(f"Node '{rule_id}' is not a rule node")
+        if existing.status != KGNodeStatus.PROPOSED:
+            raise ValueError(
+                f"Cannot promote rule '{existing.canonical_ref}' from status "
+                f"'{existing.status.value}'; only 'proposed' rules can be promoted"
+            )
+
+        now_iso = utc_now_iso()
+        clean_approver = redact_text(approver.strip() or "operator")
+        clean_rationale = redact_text(rationale.strip()) if rationale else None
+        updated_meta = {
+            **existing.metadata,
+            "approved": True,
+            "approved_by": clean_approver,
+            "approved_at": now_iso,
+        }
+        if clean_rationale:
+            updated_meta["rationale"] = clean_rationale
+
+        updated = self.upsert_node(
+            kind=KGNodeKind.RULE,
+            canonical_ref=existing.canonical_ref,
+            title=existing.title,
+            metadata=updated_meta,
+            status=KGNodeStatus.ACTIVE,
+            expected_version=expected_version,
+            updated_at=now_iso,
+        )
+        approval_policy.record_rule_decision(
+            rule_id=updated.id,
+            canonical_ref=updated.canonical_ref,
+            action="promote",
+            actor=clean_approver,
+            previous_status=existing.status.value,
+            new_status=updated.status.value,
+            rationale=clean_rationale,
+        )
+        return updated
+
+    def archive_rule(
+        self,
+        rule_id: str,
+        expected_version: int,
+        actor: str,
+        rationale: str | None = None,
+    ) -> KGNode:
+        """
+        Archive a proposed or active rule, closing its active `governs` edges with valid_to = now.
+        Rejects stale expected_version (ConcurrencyConflictError) and invalid state transitions.
+        """
+        existing = db_mod.db.get_kg_node(rule_id)
+        if existing is None:
+            raise LookupError(f"Rule '{rule_id}' not found")
+        if existing.kind != KGNodeKind.RULE:
+            raise ValueError(f"Node '{rule_id}' is not a rule node")
+        if existing.status not in (KGNodeStatus.PROPOSED, KGNodeStatus.ACTIVE):
+            raise ValueError(
+                f"Cannot archive rule '{existing.canonical_ref}' from status "
+                f"'{existing.status.value}'"
+            )
+
+        now_iso = utc_now_iso()
+        clean_actor = redact_text(actor.strip() or "operator")
+        clean_rationale = redact_text(rationale.strip()) if rationale else None
+        updated_meta = {
+            **existing.metadata,
+            "archived_by": clean_actor,
+            "archived_at": now_iso,
+        }
+        if clean_rationale:
+            updated_meta["archive_rationale"] = clean_rationale
+
+        updated = self.upsert_node(
+            kind=KGNodeKind.RULE,
+            canonical_ref=existing.canonical_ref,
+            title=existing.title,
+            metadata=updated_meta,
+            status=KGNodeStatus.ARCHIVED,
+            expected_version=expected_version,
+            updated_at=now_iso,
+        )
+
+        # Close all active governs edges bi-temporally
+        active_governs = db_mod.db.list_kg_edges(
+            source_id=updated.id,
+            relation=KGRelation.GOVERNS,
+            active_only=True,
+            limit=500,
+        )
+        for edge in active_governs:
+            db_mod.db.close_kg_edge(
+                edge_id=edge.id,
+                valid_to=now_iso,
+                expected_version=edge.version,
+            )
+
+        approval_policy.record_rule_decision(
+            rule_id=updated.id,
+            canonical_ref=updated.canonical_ref,
+            action="archive",
+            actor=clean_actor,
+            previous_status=existing.status.value,
+            new_status=updated.status.value,
+            rationale=clean_rationale,
+        )
+        return updated
+
     def approve_rule(
         self,
         rule_ref_or_id: str,
         expected_version: int | None = None,
+        approver: str = "operator",
+        rationale: str | None = None,
     ) -> KGNode:
-        """Promote a proposed rule to status='active' after human approval."""
+        """Backward-compatible wrapper around promote_rule()."""
         existing = db_mod.db.get_kg_node(rule_ref_or_id)
         if existing is None:
             raise ValueError(f"Rule '{rule_ref_or_id}' not found")
-        if existing.kind != KGNodeKind.RULE:
-            raise ValueError(f"Node '{rule_ref_or_id}' is not a rule node")
-        return self.upsert_node(
-            kind=KGNodeKind.RULE,
-            canonical_ref=existing.canonical_ref,
-            title=existing.title,
-            metadata={**existing.metadata, "approved": True},
-            status=KGNodeStatus.ACTIVE,
-            expected_version=expected_version
-            if expected_version is not None
-            else existing.version,
+        version_to_use = (
+            expected_version if expected_version is not None else existing.version
         )
+        return self.promote_rule(
+            rule_id=existing.id,
+            expected_version=version_to_use,
+            approver=approver,
+            rationale=rationale,
+        )
+
+    def render_agents_md_suggestion(self, rule_id: str) -> str:
+        """
+        Read-only helper formatting an active procedural rule as a single imperative
+        markdown bullet suitable for manual inclusion in AGENTS.md. Never writes files.
+        """
+        node = db_mod.db.get_kg_node(rule_id)
+        if node is None:
+            raise LookupError(f"Rule '{rule_id}' not found")
+        if node.kind != KGNodeKind.RULE:
+            raise ValueError(f"Node '{rule_id}' is not a rule node")
+        if node.status != KGNodeStatus.ACTIVE:
+            raise ValueError(
+                f"Rule '{node.canonical_ref}' must be 'active' to render an AGENTS.md suggestion "
+                f"(current status: '{node.status.value}')"
+            )
+
+        rule_text = str(node.metadata.get("rule") or node.title).strip()
+        target_refs = node.metadata.get("target_refs") or []
+        if not target_refs:
+            edges = db_mod.db.list_kg_edges(
+                source_id=node.id,
+                relation=KGRelation.GOVERNS,
+                active_only=True,
+                limit=50,
+            )
+            resolved_targets: list[str] = []
+            for e in edges:
+                target = db_mod.db.get_kg_node(e.target_id)
+                if target is not None:
+                    resolved_targets.append(target.canonical_ref)
+            target_refs = sorted(set(resolved_targets))
+
+        scope_suffix = (
+            f" (Scope: {', '.join(str(t) for t in target_refs)})" if target_refs else ""
+        )
+        return f"- **{node.canonical_ref}**: {rule_text}{scope_suffix}"
+
+    def list_rules(
+        self,
+        status: KGNodeStatus | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """List rule nodes along with linked evidence counts and governed target_refs."""
+        rule_nodes = db_mod.db.list_kg_nodes(
+            kind=KGNodeKind.RULE,
+            status=status,
+            limit=limit,
+        )
+        results: list[dict[str, Any]] = []
+        for node in rule_nodes:
+            governs_edges = db_mod.db.list_kg_edges(
+                source_id=node.id,
+                relation=KGRelation.GOVERNS,
+                active_only=(node.status != KGNodeStatus.ARCHIVED),
+                limit=200,
+            )
+            target_refs: set[str] = {
+                str(ref) for ref in (node.metadata.get("target_refs") or []) if ref
+            }
+            for edge in governs_edges:
+                tgt = db_mod.db.get_kg_node(edge.target_id)
+                if tgt is not None:
+                    target_refs.add(tgt.canonical_ref)
+
+            evidence_edges = db_mod.db.list_kg_edges(
+                target_id=node.id,
+                relation=KGRelation.RESOLVED_BY,
+                active_only=False,
+                limit=500,
+            )
+            evidence_ids: set[str] = {
+                str(eid) for eid in (node.metadata.get("evidence_ids") or []) if eid
+            }
+            for edge in evidence_edges:
+                evidence_ids.add(edge.source_id)
+
+            results.append(
+                {
+                    **node.model_dump(mode="json"),
+                    "target_refs": sorted(target_refs),
+                    "evidence_ids": sorted(evidence_ids),
+                    "evidence_count": max(
+                        len(evidence_ids),
+                        int(node.metadata.get("occurrence_count", 0) or 0),
+                    ),
+                }
+            )
+        return results
 
     def get_neighborhood(
         self,

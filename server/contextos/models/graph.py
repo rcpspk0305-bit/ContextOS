@@ -81,3 +81,32 @@ class KGNeighborhoodResult(BaseModel):
     edges: list[KGEdge] = Field(default_factory=list)
     hop_distances: dict[str, int] = Field(default_factory=dict)
     stats: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConsolidationRuleSummary(BaseModel):
+    action: str  # "created" | "updated" | "attached" | "would_create" | "would_update" | "would_attach"
+    rule_id: str | None = None
+    canonical_ref: str
+    status: KGNodeStatus
+    title: str
+    rule_text: str
+    target_refs: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+    occurrence_count: int
+    distinct_sessions: int
+    confidence_score: float
+    last_seen_at: str
+
+
+class ConsolidationReport(BaseModel):
+    dry_run: bool = False
+    min_occurrences: int = 2
+    window_days: int = 30
+    clusters_evaluated: int = 0
+    created_count: int = 0
+    updated_count: int = 0
+    attached_count: int = 0
+    created_rule_ids: list[str] = Field(default_factory=list)
+    updated_rule_ids: list[str] = Field(default_factory=list)
+    attached_rule_ids: list[str] = Field(default_factory=list)
+    rules: list[ConsolidationRuleSummary] = Field(default_factory=list)

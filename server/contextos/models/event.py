@@ -22,6 +22,9 @@ class EventType(str, Enum):
     AGENT_PAUSED = "agent.paused"
     AGENT_COMPLETED = "agent.completed"
     AGENT_FAILED = "agent.failed"
+    GRAPH_CONSOLIDATION_COMPLETED = "graph.consolidation_completed"
+    GRAPH_RULE_PROMOTED = "graph.rule_promoted"
+    GRAPH_RULE_ARCHIVED = "graph.rule_archived"
 
 class EventEnvelope(BaseModel):
     id: str = Field(default_factory=lambda: f"evt_{uuid.uuid4().hex[:12]}")

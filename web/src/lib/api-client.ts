@@ -3,7 +3,7 @@ import { ApprovalRequest, ApprovalDecision } from '@/types/approval';
 import { ContextPacket } from '@/types/context';
 import { MemoryRecord, SessionCheckpoint } from '@/types/memory';
 import { MCPTool, MCPConnection } from '@/types/mcp';
-import { KGGraphResponse, ReindexGraphResponse } from '@/types/graph';
+import { KGGraphResponse, KGNode, ReindexGraphResponse } from '@/types/graph';
 import {
   INITIAL_AGENTS,
   INITIAL_APPROVALS,
@@ -270,6 +270,38 @@ class ApiClient {
     }
     this.isBackendOnline = true;
     return (await res.json()) as ReindexGraphResponse;
+  }
+
+  async approveGraphRule(ruleId: string, expectedVersion?: number): Promise<KGNode> {
+    const res = await fetch(`${BASE_URL}/graph/rules/${encodeURIComponent(ruleId)}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        expectedVersion !== undefined ? { expected_version: expectedVersion } : {}
+      ),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || `Failed to approve rule (${res.status})`);
+    }
+    this.isBackendOnline = true;
+    return (await res.json()) as KGNode;
+  }
+
+  async archiveGraphRule(ruleId: string, expectedVersion?: number): Promise<KGNode> {
+    const res = await fetch(`${BASE_URL}/graph/rules/${encodeURIComponent(ruleId)}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        expectedVersion !== undefined ? { expected_version: expectedVersion } : {}
+      ),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || `Failed to archive rule (${res.status})`);
+    }
+    this.isBackendOnline = true;
+    return (await res.json()) as KGNode;
   }
 }
 

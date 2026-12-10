@@ -252,7 +252,9 @@ class ContextCompiler:
     ) -> Tuple[List[ContextItem], int, int]:
         """Tier 0: Active ADRs and approved (status='active') rules governing the anchor or 1-hop neighborhood."""
         governs_sources = {
-            e.source_id for e in edges if e.relation == KGRelation.GOVERNS
+            e.source_id
+            for e in edges
+            if e.relation == KGRelation.GOVERNS and (as_of is not None or e.valid_to is None)
         }
         eligible: List[KGNode] = []
         for node in nodes:
