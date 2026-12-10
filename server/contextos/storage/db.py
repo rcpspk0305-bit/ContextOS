@@ -23,9 +23,14 @@ from contextos.models.analytics import (
     BreakdownItem,
 )
 
+class ConcurrencyConflictError(ValueError):
+    """Raised when a stale version write attempts to overwrite a newer ADR or checkpoint."""
+
+
 class DatabaseManager:
     def __init__(self, db_path: Optional[Path] = None):
         self.db_path = db_path or settings.db_path
+        self._decision_versions: dict[str, int] = {}
         self._init_db()
 
     @contextmanager
@@ -662,6 +667,9 @@ class DatabaseManager:
     def save_decision(self, decision: DecisionRecord):
         with self.get_connection() as conn:
             cursor = conn.cursor()
+            cursor.execute("SELECT 1 FROM decisions WHERE id = ?", (decision.id,))
+            existed = cursor.fetchone() is not None
+            current_ver = self._decision_versions.get(decision.id, 1 if existed else 0)
             cursor.execute("""
             INSERT OR REPLACE INTO decisions (
                 id, project_id, session_id, title, context, decision, consequences, status, alternatives_considered, created_at
@@ -679,6 +687,68 @@ class DatabaseManager:
                 decision.created_at.isoformat(),
             ))
             conn.commit()
+            self._decision_versions[decision.id] = current_ver + 1
+
+    def get_decision_version(self, decision_id: str) -> int:
+        if decision_id in self._decision_versions:
+            return self._decision_versions[decision_id]
+        return 1 if self.get_decision(decision_id) is not None else 0
+
+    def save_decision_checked(
+        self,
+        decision: DecisionRecord,
+        expected_version: Optional[int] = None,
+        expected_created_at: Optional[datetime] = None,
+    ) -> DecisionRecord:
+        """Atomically persist an ADR only if the caller's version/timestamp is not stale."""
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute("SELECT created_at FROM decisions WHERE id = ?", (decision.id,))
+                row = cursor.fetchone()
+                current_ver = self._decision_versions.get(decision.id, 1 if row is not None else 0)
+
+                if expected_version is not None and expected_version != current_ver:
+                    raise ConcurrencyConflictError(
+                        f"Stale ADR write for '{decision.id}': expected version {expected_version}, "
+                        f"current version is {current_ver}"
+                    )
+
+                if row is not None:
+                    existing_created = datetime.fromisoformat(row["created_at"])
+                    if expected_created_at is not None and existing_created != expected_created_at:
+                        raise ConcurrencyConflictError(
+                            f"Stale ADR write for '{decision.id}': timestamp mismatch"
+                        )
+                    if decision.created_at < existing_created:
+                        raise ConcurrencyConflictError(
+                            f"Stale ADR write for '{decision.id}': incoming timestamp precedes stored record"
+                        )
+
+                cursor.execute("""
+                INSERT OR REPLACE INTO decisions (
+                    id, project_id, session_id, title, context, decision, consequences, status, alternatives_considered, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    decision.id,
+                    decision.project_id,
+                    decision.session_id,
+                    decision.title,
+                    decision.context,
+                    decision.decision,
+                    decision.consequences,
+                    decision.status,
+                    json.dumps(decision.alternatives_considered),
+                    decision.created_at.isoformat(),
+                ))
+                cursor.execute("COMMIT")
+                self._decision_versions[decision.id] = current_ver + 1
+                return decision
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
 
     def get_decision(self, decision_id: str) -> Optional[DecisionRecord]:
         with self.get_connection() as conn:
@@ -730,6 +800,21 @@ class DatabaseManager:
     def save_checkpoint(self, checkpoint: Checkpoint):
         with self.get_connection() as conn:
             cursor = conn.cursor()
+            if "version" not in checkpoint.metadata:
+                cursor.execute("SELECT metadata FROM checkpoints WHERE id = ?", (checkpoint.id,))
+                row = cursor.fetchone()
+                if row is not None:
+                    prev_meta = json.loads(row["metadata"])
+                    checkpoint.metadata["version"] = int(prev_meta.get("version", 1)) + 1
+                else:
+                    cursor.execute(
+                        "SELECT metadata FROM checkpoints WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1",
+                        (checkpoint.session_id,),
+                    )
+                    latest = cursor.fetchone()
+                    prev_ver = int(json.loads(latest["metadata"]).get("version", 1)) if latest is not None else 0
+                    checkpoint.metadata["version"] = prev_ver + 1
+
             cursor.execute("""
             INSERT OR REPLACE INTO checkpoints (
                 id, project_id, session_id, agent_id, timestamp, state_summary,
@@ -749,6 +834,76 @@ class DatabaseManager:
                 json.dumps(checkpoint.metadata),
             ))
             conn.commit()
+
+    def save_checkpoint_checked(
+        self,
+        checkpoint: Checkpoint,
+        expected_version: Optional[int] = None,
+    ) -> Checkpoint:
+        """Atomically persist a checkpoint only if the caller's version/timestamp is not stale."""
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute(
+                    "SELECT timestamp, metadata FROM checkpoints WHERE id = ?",
+                    (checkpoint.id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    cursor.execute(
+                        "SELECT timestamp, metadata FROM checkpoints WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1",
+                        (checkpoint.session_id,),
+                    )
+                    latest_row = cursor.fetchone()
+                else:
+                    latest_row = row
+
+                current_ver = (
+                    int(json.loads(latest_row["metadata"]).get("version", 1))
+                    if latest_row is not None
+                    else 0
+                )
+
+                if expected_version is not None and expected_version != current_ver:
+                    raise ConcurrencyConflictError(
+                        f"Stale checkpoint write for session '{checkpoint.session_id}': "
+                        f"expected version {expected_version}, current version is {current_ver}"
+                    )
+
+                if row is not None:
+                    existing_ts = datetime.fromisoformat(row["timestamp"])
+                    if checkpoint.timestamp < existing_ts:
+                        raise ConcurrencyConflictError(
+                            f"Stale checkpoint write for '{checkpoint.id}': "
+                            "incoming timestamp precedes stored checkpoint"
+                        )
+
+                checkpoint.metadata["version"] = current_ver + 1
+                cursor.execute("""
+                INSERT OR REPLACE INTO checkpoints (
+                    id, project_id, session_id, agent_id, timestamp, state_summary,
+                    active_task, modified_files, open_decisions, context_tokens_used, metadata
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    checkpoint.id,
+                    checkpoint.project_id,
+                    checkpoint.session_id,
+                    checkpoint.agent_id,
+                    checkpoint.timestamp.isoformat(),
+                    checkpoint.state_summary,
+                    checkpoint.active_task,
+                    json.dumps(checkpoint.modified_files),
+                    json.dumps(checkpoint.open_decisions),
+                    checkpoint.context_tokens_used,
+                    json.dumps(checkpoint.metadata),
+                ))
+                cursor.execute("COMMIT")
+                return checkpoint
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
 
     def get_checkpoint(self, checkpoint_id: str) -> Optional[Checkpoint]:
         with self.get_connection() as conn:

@@ -35,6 +35,7 @@ manager = WebSocketConnectionManager()
 event_bus.subscribe(lambda event: asyncio.create_task(manager.broadcast_event(event)))
 
 @router.websocket("/api/events/ws")
+@router.websocket("/ws/events")
 async def websocket_events_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
     try:
