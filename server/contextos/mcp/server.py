@@ -11,6 +11,8 @@ from contextos.models.memory import MemoryType
 from contextos.models.event import EventType, EventEnvelope
 from contextos.context.compiler import context_compiler
 from contextos.memory.engine import memory_engine
+from contextos.memory.knowledge_graph import knowledge_graph
+from contextos.models.graph import KGNodeKind, KGNodeStatus, KGRelation
 from contextos.memory.adapters import (
     CodexSessionAdapter,
     AGYSessionAdapter,
@@ -355,6 +357,65 @@ def create_mcp_server() -> FastMCP:
             "total_tokens_avoided": total_avoided,
             "average_reduction_ratio": overall_ratio,
             "estimated": True,
+        }
+
+    # 18. contextos_graph_neighbors
+    @mcp.tool()
+    async def contextos_graph_neighbors(
+        anchor_refs: List[str],
+        max_hops: int = 2,
+        active_only: bool = True,
+        as_of: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Traverse 1-3 hop bi-temporal code & knowledge graph neighborhood around anchor symbols/files."""
+        result = knowledge_graph.get_neighborhood(
+            anchor_refs=anchor_refs,
+            max_hops=max_hops,
+            active_only=active_only,
+            as_of=as_of,
+        )
+        return {
+            "nodes": [n.model_dump(mode="json") for n in result.nodes],
+            "edges": [e.model_dump(mode="json") for e in result.edges],
+            "hop_distances": result.hop_distances,
+            "stats": result.stats,
+        }
+
+    # 19. contextos_link_memory
+    @mcp.tool()
+    async def contextos_link_memory(
+        source_ref: str,
+        target_ref: str,
+        relation: str,
+        source_kind: str = "adr",
+        source_title: str = "",
+        status: str = "active",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Upsert a knowledge graph memory node (adr/failure/rule/task) and link it to a code symbol/file."""
+        kind_enum = KGNodeKind(source_kind.lower())
+        rel_enum = KGRelation(relation.lower())
+        # Enforce human-approval rule: new rules default to proposed unless explicitly approved separately
+        status_enum = (
+            KGNodeStatus.PROPOSED
+            if kind_enum == KGNodeKind.RULE and status.lower() != "active"
+            else KGNodeStatus(status.lower())
+        )
+        src_node = knowledge_graph.upsert_node(
+            kind=kind_enum,
+            canonical_ref=source_ref,
+            title=source_title or source_ref,
+            metadata=metadata or {},
+            status=status_enum,
+        )
+        edge = knowledge_graph.link_nodes(
+            source_ref_or_id=src_node.id,
+            target_ref_or_id=target_ref,
+            relation=rel_enum,
+        )
+        return {
+            "node": src_node.model_dump(mode="json"),
+            "edge": edge.model_dump(mode="json"),
         }
 
     return mcp

@@ -56,4 +56,5 @@ class ContextBundle(BaseModel):
     tokens_avoided: int = 0
     reduction_ratio: float = 0.0
     compiled_prompt: str = ""
+    payload_hash: str = ""
     generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

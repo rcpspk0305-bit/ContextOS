@@ -4,6 +4,7 @@ import {
   History,
   FolderGit2,
   Database,
+  Network,
   Layers,
   Wrench,
   Radio,
@@ -21,6 +22,7 @@ export type NavItem =
   | 'sessions'
   | 'projects'
   | 'memory'
+  | 'graph'
   | 'context'
   | 'tools'
   | 'mcp'
@@ -50,6 +52,7 @@ export function Sidebar({
     { id: 'sessions', label: 'Sessions', icon: History },
     { id: 'projects', label: 'Projects', icon: FolderGit2 },
     { id: 'memory', label: 'Memory', icon: Database },
+    { id: 'graph', label: 'Knowledge Graph', icon: Network },
     { id: 'context', label: 'Context', icon: Layers },
     { id: 'tools', label: 'Tools', icon: Wrench, badge: pendingApprovalsCount ? `!${pendingApprovalsCount}` : undefined },
     { id: 'mcp', label: 'MCP', icon: Radio },

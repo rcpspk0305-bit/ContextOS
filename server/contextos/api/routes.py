@@ -21,6 +21,9 @@ from contextos.memory.adapters import (
     GenericJsonSessionAdapter,
 )
 from contextos.context.compiler import context_compiler
+from contextos.memory.code_graph import code_graph_indexer
+from contextos.memory.knowledge_graph import knowledge_graph
+from contextos.models.graph import KGNodeStatus
 from contextos.models.analytics import (
     TokenRecord,
     AnalyticsSummary,
@@ -294,6 +297,9 @@ class CompileContextRequest(BaseModel):
     session_id: str = "default_session"
     budget: int = 8000
     system_instructions: Optional[str] = None
+    anchor_refs: Optional[List[str]] = None
+    max_hops: int = 2
+    as_of: Optional[str] = None
 
 @router.post("/context/compile", response_model=ContextBundle)
 async def compile_context(req: CompileContextRequest):
@@ -303,6 +309,9 @@ async def compile_context(req: CompileContextRequest):
         session_id=req.session_id,
         budget=req.budget,
         system_instructions=req.system_instructions,
+        anchor_refs=req.anchor_refs,
+        max_hops=req.max_hops,
+        as_of=req.as_of,
     )
 
 @router.get("/context/metrics")
@@ -375,5 +384,72 @@ def record_token_event(req: RecordTokenRequest):
         estimated=req.estimated,
         metadata=req.metadata,
     )
+
+# Hybrid Code & Bi-Temporal Knowledge Graph Endpoints
+class ReindexGraphRequest(BaseModel):
+    target_path: Optional[str] = None
+    commit_sha: Optional[str] = None
+
+@router.get("/graph")
+def get_knowledge_graph(
+    anchor: Optional[str] = None,
+    hops: int = Query(default=2, ge=0, le=3),
+    active_only: bool = True,
+    as_of: Optional[str] = None,
+):
+    if anchor:
+        anchors = [a.strip() for a in anchor.split(",") if a.strip()]
+        result = knowledge_graph.get_neighborhood(
+            anchor_refs=anchors,
+            max_hops=hops,
+            active_only=active_only,
+            as_of=as_of,
+        )
+        return {
+            "nodes": [n.model_dump(mode="json") for n in result.nodes],
+            "edges": [e.model_dump(mode="json") for e in result.edges],
+            "stats": result.stats,
+        }
+
+    nodes = db_mod.db.list_kg_nodes(
+        status=KGNodeStatus.ACTIVE if (active_only and as_of is None) else None,
+        limit=500,
+    )
+    edges = db_mod.db.list_kg_edges(active_only=(active_only and as_of is None), limit=1000)
+    if as_of is not None:
+        nodes = [n for n in nodes if n.created_at <= as_of]
+        edges = [
+            e for e in edges if e.valid_from <= as_of and (e.valid_to is None or e.valid_to > as_of)
+        ]
+
+    by_kind: Dict[str, int] = {}
+    for n in nodes:
+        by_kind[n.kind.value] = by_kind.get(n.kind.value, 0) + 1
+
+    return {
+        "nodes": [n.model_dump(mode="json") for n in nodes],
+        "edges": [e.model_dump(mode="json") for e in edges],
+        "stats": {
+            "total_nodes": len(nodes),
+            "total_edges": len(edges),
+            "max_hops": hops,
+            "active_only": active_only,
+            "as_of": as_of,
+            "by_kind": by_kind,
+        },
+    }
+
+@router.post("/graph/reindex")
+def reindex_code_graph(req: Optional[ReindexGraphRequest] = None):
+    payload = req or ReindexGraphRequest()
+    try:
+        return code_graph_indexer.index_workspace(
+            target_path=payload.target_path,
+            commit_sha=payload.commit_sha,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 

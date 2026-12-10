@@ -22,6 +22,14 @@ from contextos.models.analytics import (
     AnalyticsSummary,
     BreakdownItem,
 )
+from contextos.models.graph import (
+    KGEdge,
+    KGNode,
+    KGNodeKind,
+    KGNodeStatus,
+    KGRelation,
+    utc_now_iso,
+)
 
 class ConcurrencyConflictError(ValueError):
     """Raised when a stale version write attempts to overwrite a newer ADR or checkpoint."""
@@ -37,6 +45,7 @@ class DatabaseManager:
     def get_connection(self) -> Generator[sqlite3.Connection, None, None]:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         try:
             yield conn
         finally:
@@ -44,6 +53,7 @@ class DatabaseManager:
 
     def _init_db(self):
         with self.get_connection() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             cursor = conn.cursor()
             cursor.execute("""
             CREATE TABLE IF NOT EXISTS agents (
@@ -207,6 +217,40 @@ class DatabaseManager:
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_provider ON token_records(provider)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_model ON token_records(model)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_timestamp ON token_records(timestamp)")
+
+            # Bi-Temporal Knowledge Graph schema migration (backward-compatible)
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS kg_nodes (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                canonical_ref TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """)
+
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS kg_edges (
+                id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL REFERENCES kg_nodes(id),
+                target_id TEXT NOT NULL REFERENCES kg_nodes(id),
+                relation TEXT NOT NULL,
+                valid_from TEXT NOT NULL,
+                valid_to TEXT NULL,
+                commit_sha TEXT NULL,
+                weight REAL NOT NULL DEFAULT 1.0,
+                version INTEGER NOT NULL DEFAULT 1
+            )
+            """)
+
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_source_valid ON kg_edges(source_id, valid_to)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_target_valid ON kg_edges(target_id, valid_to)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_nodes_kind_status ON kg_nodes(kind, status)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_nodes_canonical_ref ON kg_nodes(canonical_ref)")
             conn.commit()
 
         self._seed_canonical_fleet()
@@ -1201,6 +1245,599 @@ class DatabaseManager:
                     )
                 )
             return items
+
+    # Bi-Temporal Knowledge Graph Operations
+    def _row_to_kg_node(self, row: sqlite3.Row) -> KGNode:
+        return KGNode(
+            id=row["id"],
+            kind=KGNodeKind(row["kind"]),
+            canonical_ref=row["canonical_ref"],
+            title=row["title"],
+            metadata=json.loads(row["metadata_json"]),
+            status=KGNodeStatus(row["status"]),
+            version=int(row["version"]),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def _row_to_kg_edge(self, row: sqlite3.Row) -> KGEdge:
+        return KGEdge(
+            id=row["id"],
+            source_id=row["source_id"],
+            target_id=row["target_id"],
+            relation=KGRelation(row["relation"]),
+            valid_from=row["valid_from"],
+            valid_to=row["valid_to"],
+            commit_sha=row["commit_sha"],
+            weight=float(row["weight"]),
+            version=int(row["version"]),
+        )
+
+    def upsert_kg_node(self, node: KGNode, expected_version: Optional[int] = None) -> KGNode:
+        """Atomically insert or update a kg_nodes row with monotonic optimistic version locking."""
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute(
+                    "SELECT * FROM kg_nodes WHERE id = ? OR canonical_ref = ?",
+                    (node.id, node.canonical_ref),
+                )
+                existing = cursor.fetchone()
+                now_iso = node.updated_at or utc_now_iso()
+
+                if existing is not None:
+                    current_version = int(existing["version"])
+                    if expected_version is not None and expected_version != current_version:
+                        raise ConcurrencyConflictError(
+                            f"Stale kg_node write for '{node.canonical_ref}': "
+                            f"expected version {expected_version}, current version is {current_version}"
+                        )
+                    new_version = current_version + 1
+                    stored_id = existing["id"]
+                    stored_created = existing["created_at"]
+                    cursor.execute(
+                        """
+                        UPDATE kg_nodes
+                        SET kind = ?, canonical_ref = ?, title = ?, metadata_json = ?,
+                            status = ?, version = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            node.kind.value,
+                            node.canonical_ref,
+                            node.title,
+                            json.dumps(node.metadata, sort_keys=True),
+                            node.status.value,
+                            new_version,
+                            now_iso,
+                            stored_id,
+                        ),
+                    )
+                    cursor.execute("COMMIT")
+                    return KGNode(
+                        id=stored_id,
+                        kind=node.kind,
+                        canonical_ref=node.canonical_ref,
+                        title=node.title,
+                        metadata=node.metadata,
+                        status=node.status,
+                        version=new_version,
+                        created_at=stored_created,
+                        updated_at=now_iso,
+                    )
+
+                if expected_version is not None and expected_version != 0:
+                    raise ConcurrencyConflictError(
+                        f"Stale kg_node write for '{node.canonical_ref}': "
+                        f"expected version {expected_version}, node does not exist"
+                    )
+
+                created_iso = node.created_at or now_iso
+                cursor.execute(
+                    """
+                    INSERT INTO kg_nodes (
+                        id, kind, canonical_ref, title, metadata_json, status, version, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        node.id,
+                        node.kind.value,
+                        node.canonical_ref,
+                        node.title,
+                        json.dumps(node.metadata, sort_keys=True),
+                        node.status.value,
+                        1,
+                        created_iso,
+                        now_iso,
+                    ),
+                )
+                cursor.execute("COMMIT")
+                return node.model_copy(
+                    update={"version": 1, "created_at": created_iso, "updated_at": now_iso}
+                )
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
+
+    def get_kg_node(self, node_id_or_ref: str) -> Optional[KGNode]:
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM kg_nodes WHERE id = ? OR canonical_ref = ? LIMIT 1",
+                (node_id_or_ref, node_id_or_ref),
+            )
+            row = cursor.fetchone()
+            return self._row_to_kg_node(row) if row is not None else None
+
+    def list_kg_nodes(
+        self,
+        kind: Optional[KGNodeKind] = None,
+        status: Optional[KGNodeStatus] = None,
+        limit: int = 500,
+    ) -> List[KGNode]:
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            conditions: List[str] = []
+            params: List[object] = []
+            if kind is not None:
+                conditions.append("kind = ?")
+                params.append(kind.value)
+            if status is not None:
+                conditions.append("status = ?")
+                params.append(status.value)
+            where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+            params.append(limit)
+            cursor.execute(
+                f"SELECT * FROM kg_nodes {where_clause} ORDER BY canonical_ref ASC LIMIT ?",
+                params,
+            )
+            return [self._row_to_kg_node(r) for r in cursor.fetchall()]
+
+    def upsert_kg_edge(self, edge: KGEdge, expected_version: Optional[int] = None) -> KGEdge:
+        """Atomically insert or update a kg_edges row with monotonic optimistic version locking."""
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute("SELECT * FROM kg_edges WHERE id = ?", (edge.id,))
+                existing = cursor.fetchone()
+                if existing is None and edge.valid_to is None:
+                    cursor.execute(
+                        """
+                        SELECT * FROM kg_edges
+                        WHERE source_id = ? AND target_id = ? AND relation = ? AND valid_to IS NULL
+                        LIMIT 1
+                        """,
+                        (edge.source_id, edge.target_id, edge.relation.value),
+                    )
+                    existing = cursor.fetchone()
+
+                if existing is not None:
+                    current_version = int(existing["version"])
+                    if expected_version is not None and expected_version != current_version:
+                        raise ConcurrencyConflictError(
+                            f"Stale kg_edge write for '{existing['id']}': "
+                            f"expected version {expected_version}, current version is {current_version}"
+                        )
+                    new_version = current_version + 1
+                    cursor.execute(
+                        """
+                        UPDATE kg_edges
+                        SET valid_to = ?, commit_sha = ?, weight = ?, version = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            edge.valid_to,
+                            edge.commit_sha if edge.commit_sha is not None else existing["commit_sha"],
+                            edge.weight,
+                            new_version,
+                            existing["id"],
+                        ),
+                    )
+                    cursor.execute("COMMIT")
+                    return KGEdge(
+                        id=existing["id"],
+                        source_id=existing["source_id"],
+                        target_id=existing["target_id"],
+                        relation=KGRelation(existing["relation"]),
+                        valid_from=existing["valid_from"],
+                        valid_to=edge.valid_to,
+                        commit_sha=edge.commit_sha if edge.commit_sha is not None else existing["commit_sha"],
+                        weight=edge.weight,
+                        version=new_version,
+                    )
+
+                if expected_version is not None and expected_version != 0:
+                    raise ConcurrencyConflictError(
+                        f"Stale kg_edge write for '{edge.id}': "
+                        f"expected version {expected_version}, edge does not exist"
+                    )
+
+                cursor.execute(
+                    """
+                    INSERT INTO kg_edges (
+                        id, source_id, target_id, relation, valid_from, valid_to, commit_sha, weight, version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        edge.id,
+                        edge.source_id,
+                        edge.target_id,
+                        edge.relation.value,
+                        edge.valid_from,
+                        edge.valid_to,
+                        edge.commit_sha,
+                        edge.weight,
+                        1,
+                    ),
+                )
+                cursor.execute("COMMIT")
+                return edge.model_copy(update={"version": 1})
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
+
+    def close_kg_edge(
+        self,
+        edge_id: str,
+        valid_to: Optional[str] = None,
+        expected_version: Optional[int] = None,
+    ) -> KGEdge:
+        """Close an active kg_edge by setting valid_to with optimistic version locking."""
+        closed_at = valid_to or utc_now_iso()
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute("SELECT * FROM kg_edges WHERE id = ?", (edge_id,))
+                row = cursor.fetchone()
+                if row is None:
+                    raise ValueError(f"Edge '{edge_id}' not found")
+                current_version = int(row["version"])
+                if expected_version is not None and expected_version != current_version:
+                    raise ConcurrencyConflictError(
+                        f"Stale kg_edge invalidation for '{edge_id}': "
+                        f"expected version {expected_version}, current version is {current_version}"
+                    )
+                new_version = current_version + 1
+                cursor.execute(
+                    "UPDATE kg_edges SET valid_to = ?, version = ? WHERE id = ?",
+                    (closed_at, new_version, edge_id),
+                )
+                cursor.execute("COMMIT")
+                return KGEdge(
+                    id=row["id"],
+                    source_id=row["source_id"],
+                    target_id=row["target_id"],
+                    relation=KGRelation(row["relation"]),
+                    valid_from=row["valid_from"],
+                    valid_to=closed_at,
+                    commit_sha=row["commit_sha"],
+                    weight=float(row["weight"]),
+                    version=new_version,
+                )
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
+
+    def list_kg_edges(
+        self,
+        source_id: Optional[str] = None,
+        target_id: Optional[str] = None,
+        relation: Optional[KGRelation] = None,
+        active_only: bool = False,
+        limit: int = 1000,
+    ) -> List[KGEdge]:
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            conditions: List[str] = []
+            params: List[object] = []
+            if source_id is not None:
+                conditions.append("source_id = ?")
+                params.append(source_id)
+            if target_id is not None:
+                conditions.append("target_id = ?")
+                params.append(target_id)
+            if relation is not None:
+                conditions.append("relation = ?")
+                params.append(relation.value)
+            if active_only:
+                conditions.append("valid_to IS NULL")
+            where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+            params.append(limit)
+            cursor.execute(
+                f"SELECT * FROM kg_edges {where_clause} ORDER BY valid_from ASC, id ASC LIMIT ?",
+                params,
+            )
+            return [self._row_to_kg_edge(r) for r in cursor.fetchall()]
+
+    def supersede_kg_node_atomic(
+        self,
+        old_id_or_ref: str,
+        new_node: KGNode,
+        timestamp: Optional[str] = None,
+        commit_sha: Optional[str] = None,
+        transfer_governs: bool = True,
+    ) -> tuple[KGNode, KGNode, List[KGEdge]]:
+        """
+        Atomically supersede an old node with a new node:
+        - Marks old node status='superseded' (version++)
+        - Closes old node's active governs edges with valid_to=now
+        - Upserts new_node
+        - Optionally creates new_node --governs--> old targets with valid_from=now
+        - Adds new_node --supersedes--> old_node edge
+        """
+        now_iso = timestamp or utc_now_iso()
+        with self.get_connection() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute(
+                    "SELECT * FROM kg_nodes WHERE id = ? OR canonical_ref = ? LIMIT 1",
+                    (old_id_or_ref, old_id_or_ref),
+                )
+                old_row = cursor.fetchone()
+                if old_row is None:
+                    raise ValueError(f"Node '{old_id_or_ref}' not found for superseding")
+
+                old_id = old_row["id"]
+                old_new_ver = int(old_row["version"]) + 1
+                cursor.execute(
+                    "UPDATE kg_nodes SET status = ?, version = ?, updated_at = ? WHERE id = ?",
+                    (KGNodeStatus.SUPERSEDED.value, old_new_ver, now_iso, old_id),
+                )
+
+                # Close all active governs edges from old_node
+                cursor.execute(
+                    """
+                    SELECT * FROM kg_edges
+                    WHERE source_id = ? AND relation = ? AND valid_to IS NULL
+                    """,
+                    (old_id, KGRelation.GOVERNS.value),
+                )
+                old_governs_rows = cursor.fetchall()
+                for er in old_governs_rows:
+                    cursor.execute(
+                        "UPDATE kg_edges SET valid_to = ?, version = version + 1 WHERE id = ?",
+                        (now_iso, er["id"]),
+                    )
+
+                # Upsert new_node
+                cursor.execute(
+                    "SELECT * FROM kg_nodes WHERE id = ? OR canonical_ref = ? LIMIT 1",
+                    (new_node.id, new_node.canonical_ref),
+                )
+                existing_new = cursor.fetchone()
+                if existing_new is not None:
+                    new_id = existing_new["id"]
+                    new_ver = int(existing_new["version"]) + 1
+                    new_created = existing_new["created_at"]
+                    cursor.execute(
+                        """
+                        UPDATE kg_nodes
+                        SET kind = ?, canonical_ref = ?, title = ?, metadata_json = ?,
+                            status = ?, version = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            new_node.kind.value,
+                            new_node.canonical_ref,
+                            new_node.title,
+                            json.dumps(new_node.metadata, sort_keys=True),
+                            new_node.status.value,
+                            new_ver,
+                            now_iso,
+                            new_id,
+                        ),
+                    )
+                else:
+                    new_id = new_node.id
+                    new_ver = 1
+                    new_created = new_node.created_at or now_iso
+                    cursor.execute(
+                        """
+                        INSERT INTO kg_nodes (
+                            id, kind, canonical_ref, title, metadata_json, status, version, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            new_id,
+                            new_node.kind.value,
+                            new_node.canonical_ref,
+                            new_node.title,
+                            json.dumps(new_node.metadata, sort_keys=True),
+                            new_node.status.value,
+                            1,
+                            new_created,
+                            now_iso,
+                        ),
+                    )
+
+                created_edges: List[KGEdge] = []
+                # Add new_node --supersedes--> old_node
+                sup_edge = KGEdge(
+                    source_id=new_id,
+                    target_id=old_id,
+                    relation=KGRelation.SUPERSEDES,
+                    valid_from=now_iso,
+                    valid_to=None,
+                    commit_sha=commit_sha,
+                    weight=1.0,
+                    version=1,
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO kg_edges (
+                        id, source_id, target_id, relation, valid_from, valid_to, commit_sha, weight, version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        sup_edge.id,
+                        sup_edge.source_id,
+                        sup_edge.target_id,
+                        sup_edge.relation.value,
+                        sup_edge.valid_from,
+                        sup_edge.valid_to,
+                        sup_edge.commit_sha,
+                        sup_edge.weight,
+                        1,
+                    ),
+                )
+                created_edges.append(sup_edge)
+
+                if transfer_governs:
+                    for er in old_governs_rows:
+                        gov_edge = KGEdge(
+                            source_id=new_id,
+                            target_id=er["target_id"],
+                            relation=KGRelation.GOVERNS,
+                            valid_from=now_iso,
+                            valid_to=None,
+                            commit_sha=commit_sha,
+                            weight=float(er["weight"]),
+                            version=1,
+                        )
+                        cursor.execute(
+                            """
+                            INSERT INTO kg_edges (
+                                id, source_id, target_id, relation, valid_from, valid_to, commit_sha, weight, version
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                gov_edge.id,
+                                gov_edge.source_id,
+                                gov_edge.target_id,
+                                gov_edge.relation.value,
+                                gov_edge.valid_from,
+                                gov_edge.valid_to,
+                                gov_edge.commit_sha,
+                                gov_edge.weight,
+                                1,
+                            ),
+                        )
+                        created_edges.append(gov_edge)
+
+                cursor.execute("SELECT * FROM kg_nodes WHERE id = ?", (old_id,))
+                updated_old = self._row_to_kg_node(cursor.fetchone())
+                cursor.execute("SELECT * FROM kg_nodes WHERE id = ?", (new_id,))
+                saved_new = self._row_to_kg_node(cursor.fetchone())
+                cursor.execute("COMMIT")
+                return updated_old, saved_new, created_edges
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
+
+    def query_kg_neighborhood_cte(
+        self,
+        anchor_refs: List[str],
+        max_hops: int = 2,
+        active_only: bool = True,
+        as_of: Optional[str] = None,
+    ) -> tuple[List[KGNode], List[KGEdge], dict[str, int], dict[str, str]]:
+        """
+        Cycle-safe 1-3 hop neighborhood traversal using a SQLite WITH RECURSIVE CTE.
+        Returns (nodes, edges, hop_by_node_id, best_relation_by_node_id).
+        """
+        clamped_hops = max(0, min(max_hops, 3))
+        if not anchor_refs:
+            return [], [], {}, {}
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            placeholders = ",".join("?" for _ in anchor_refs)
+
+            if as_of is not None:
+                edge_time_clause = "e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?)"
+                node_time_clause = "n.created_at <= ?"
+                edge_params: List[object] = [as_of, as_of]
+                node_params: List[object] = [as_of]
+            elif active_only:
+                edge_time_clause = "e.valid_to IS NULL"
+                node_time_clause = "n.status NOT IN ('superseded', 'archived')"
+                edge_params = []
+                node_params = []
+            else:
+                edge_time_clause = "1=1"
+                node_time_clause = "1=1"
+                edge_params = []
+                node_params = []
+
+            cte_sql = f"""
+            WITH RECURSIVE walk(node_id, hop, via_relation, path) AS (
+                SELECT n.id, 0, '', '/' || n.id || '/'
+                FROM kg_nodes n
+                WHERE (n.canonical_ref IN ({placeholders}) OR n.id IN ({placeholders}))
+                  AND ({node_time_clause})
+
+                UNION ALL
+
+                SELECT
+                    CASE WHEN e.source_id = w.node_id THEN e.target_id ELSE e.source_id END AS next_id,
+                    w.hop + 1,
+                    e.relation,
+                    w.path || (CASE WHEN e.source_id = w.node_id THEN e.target_id ELSE e.source_id END) || '/'
+                FROM walk w
+                JOIN kg_edges e
+                  ON (e.source_id = w.node_id OR e.target_id = w.node_id)
+                JOIN kg_nodes n
+                  ON n.id = (CASE WHEN e.source_id = w.node_id THEN e.target_id ELSE e.source_id END)
+                WHERE w.hop < ?
+                  AND ({edge_time_clause})
+                  AND ({node_time_clause})
+                  AND instr(w.path, '/' || (CASE WHEN e.source_id = w.node_id THEN e.target_id ELSE e.source_id END) || '/') = 0
+            )
+            SELECT node_id, hop, via_relation
+            FROM walk
+            ORDER BY hop ASC, via_relation ASC, node_id ASC
+            """
+
+            params: List[object] = (
+                list(anchor_refs)
+                + list(anchor_refs)
+                + node_params
+                + [clamped_hops]
+                + edge_params
+                + node_params
+            )
+            cursor.execute(cte_sql, params)
+            walk_rows = cursor.fetchall()
+            if not walk_rows:
+                return [], [], {}, {}
+
+            hop_by_id: dict[str, int] = {}
+            rel_by_id: dict[str, str] = {}
+            for r in walk_rows:
+                nid = str(r["node_id"])
+                hop = int(r["hop"])
+                rel = str(r["via_relation"])
+                if nid not in hop_by_id or hop < hop_by_id[nid]:
+                    hop_by_id[nid] = hop
+                    rel_by_id[nid] = rel
+
+            node_ids = sorted(hop_by_id.keys())
+            id_placeholders = ",".join("?" for _ in node_ids)
+            cursor.execute(
+                f"SELECT * FROM kg_nodes WHERE id IN ({id_placeholders})",
+                node_ids,
+            )
+            nodes = [self._row_to_kg_node(r) for r in cursor.fetchall()]
+
+            edge_sql = f"""
+            SELECT * FROM kg_edges e
+            WHERE e.source_id IN ({id_placeholders})
+              AND e.target_id IN ({id_placeholders})
+              AND ({edge_time_clause})
+            ORDER BY e.valid_from ASC, e.id ASC
+            """
+            cursor.execute(edge_sql, node_ids + node_ids + edge_params)
+            edges = [self._row_to_kg_edge(r) for r in cursor.fetchall()]
+
+            return nodes, edges, hop_by_id, rel_by_id
 
 class DatabaseProxy:
     def __init__(self, target: DatabaseManager):

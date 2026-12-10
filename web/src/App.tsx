@@ -19,6 +19,7 @@ import { AgentsPage } from '@/pages/AgentsPage';
 import { AgentDetailPage } from '@/pages/AgentDetailPage';
 import { SessionsPage } from '@/pages/SessionsPage';
 import { MemoryPage } from '@/pages/MemoryPage';
+import { GraphPage } from '@/pages/GraphPage';
 import { ContextPage } from '@/pages/ContextPage';
 import { McpPage } from '@/pages/McpPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
@@ -260,6 +261,10 @@ export function App() {
             <MemoryPage
               memories={memories}
             />
+          )}
+
+          {currentTab === 'graph' && (
+            <GraphPage />
           )}
 
           {currentTab === 'context' && contextPacket && (

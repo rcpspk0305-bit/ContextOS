@@ -3,6 +3,7 @@ import { ApprovalRequest, ApprovalDecision } from '@/types/approval';
 import { ContextPacket } from '@/types/context';
 import { MemoryRecord, SessionCheckpoint } from '@/types/memory';
 import { MCPTool, MCPConnection } from '@/types/mcp';
+import { KGGraphResponse, ReindexGraphResponse } from '@/types/graph';
 import {
   INITIAL_AGENTS,
   INITIAL_APPROVALS,
@@ -220,6 +221,55 @@ class ApiClient {
       isPendingBackend: !this.isBackendOnline,
       status: this.isBackendOnline ? 'live' : 'pending',
     };
+  }
+
+  // HYBRID CODE & BI-TEMPORAL KNOWLEDGE GRAPH (Live Daemon Only)
+  async getGraph(params?: {
+    anchor?: string;
+    hops?: number;
+    activeOnly?: boolean;
+    asOf?: string;
+  }): Promise<KGGraphResponse> {
+    const query = new URLSearchParams();
+    if (params?.anchor && params.anchor.trim()) {
+      query.set('anchor', params.anchor.trim());
+    }
+    if (params?.hops !== undefined) {
+      query.set('hops', String(params.hops));
+    }
+    if (params?.activeOnly !== undefined) {
+      query.set('active_only', String(params.activeOnly));
+    }
+    if (params?.asOf && params.asOf.trim()) {
+      query.set('as_of', params.asOf.trim());
+    }
+
+    const qs = query.toString();
+    const url = `${BASE_URL}/graph${qs ? `?${qs}` : ''}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || `Failed to load knowledge graph (${res.status})`);
+    }
+    this.isBackendOnline = true;
+    return (await res.json()) as KGGraphResponse;
+  }
+
+  async reindexGraph(params?: {
+    target_path?: string;
+    commit_sha?: string;
+  }): Promise<ReindexGraphResponse> {
+    const res = await fetch(`${BASE_URL}/graph/reindex`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params ?? {}),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || `Failed to reindex workspace (${res.status})`);
+    }
+    this.isBackendOnline = true;
+    return (await res.json()) as ReindexGraphResponse;
   }
 }
 

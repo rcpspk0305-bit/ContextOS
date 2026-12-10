@@ -9,6 +9,7 @@ import {
   FileCode,
   Terminal,
   Database,
+  Network,
   Layers,
   StopCircle,
   X,
@@ -100,6 +101,16 @@ export function CommandBar({
       category: 'Session State',
       action: () => {
         onResume();
+        onClose();
+      },
+    },
+    {
+      id: 'cmd-graph',
+      label: 'Open Knowledge Graph',
+      icon: Network,
+      category: 'Navigation',
+      action: () => {
+        onNavigate('graph');
         onClose();
       },
     },
