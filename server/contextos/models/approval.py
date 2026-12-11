@@ -1,8 +1,10 @@
 import uuid
-from enum import Enum
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Dict, Optional
+
 from pydantic import BaseModel, Field
+
 
 class RiskLevel(str, Enum):
     LOW = "LOW"
@@ -10,10 +12,12 @@ class RiskLevel(str, Enum):
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
 
+
 class ApprovalDecision(str, Enum):
     APPROVE_ONCE = "APPROVE_ONCE"
     APPROVE_SESSION = "APPROVE_SESSION"
     REJECT = "REJECT"
+
 
 class ApprovalRequest(BaseModel):
     id: str = Field(default_factory=lambda: f"appr_{uuid.uuid4().hex[:12]}")

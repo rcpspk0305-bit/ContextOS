@@ -1,23 +1,26 @@
 import uuid
-from enum import Enum
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
+from enum import Enum
+from typing import Any, Dict, List
+
 from pydantic import BaseModel, Field
 
+
 class ContextTier(str, Enum):
-    SYSTEM = "system"       # 15% System instructions & role prompt
-    TASK = "task"           # 10% Current task, acceptance criteria & progress
-    MEMORY = "memory"       # 15% Persistent memory items, ADRs & failure learnings
-    SOURCE = "source"       # 50% Active workspace files, AST signatures & test context
-    BUFFER = "buffer"       # 10% Safety reserve buffer
+    SYSTEM = "system"  # 15% System instructions & role prompt
+    TASK = "task"  # 10% Current task, acceptance criteria & progress
+    MEMORY = "memory"  # 15% Persistent memory items, ADRs & failure learnings
+    SOURCE = "source"  # 50% Active workspace files, AST signatures & test context
+    BUFFER = "buffer"  # 10% Safety reserve buffer
+
 
 class ContextBudget(BaseModel):
     total_budget: int = 8000
-    system_budget: int = 1200   # 15%
-    task_budget: int = 800      # 10%
-    memory_budget: int = 1200   # 15%
-    source_budget: int = 4000   # 50%
-    buffer_budget: int = 800    # 10%
+    system_budget: int = 1200  # 15%
+    task_budget: int = 800  # 10%
+    memory_budget: int = 1200  # 15%
+    source_budget: int = 4000  # 50%
+    buffer_budget: int = 800  # 10%
 
     @classmethod
     def from_total(cls, total: int) -> "ContextBudget":
@@ -35,6 +38,7 @@ class ContextBudget(BaseModel):
             buffer_budget=buffer,
         )
 
+
 class ContextItem(BaseModel):
     id: str = Field(default_factory=lambda: f"ctx_{uuid.uuid4().hex[:8]}")
     tier: ContextTier
@@ -44,6 +48,7 @@ class ContextItem(BaseModel):
     score: float = 1.0
     compression_level: str = "full"  # full, signatures, summary
     metadata: Dict[str, Any] = Field(default_factory=dict)
+
 
 class ContextBundle(BaseModel):
     id: str = Field(default_factory=lambda: f"bundle_{uuid.uuid4().hex[:10]}")

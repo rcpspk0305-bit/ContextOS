@@ -1,7 +1,9 @@
-from typing import Optional, Dict, Any, List
-from datetime import datetime, timezone
-from pydantic import BaseModel, Field
 import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
 
 class TokenRecord(BaseModel):
     id: str = Field(default_factory=lambda: f"tok_{uuid.uuid4().hex[:10]}")
@@ -24,6 +26,7 @@ class TokenRecord(BaseModel):
     estimated: bool = True
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
+
 class AnalyticsSummary(BaseModel):
     total_events: int = 0
     total_candidate_tokens: int = 0
@@ -40,6 +43,7 @@ class AnalyticsSummary(BaseModel):
     provider_reported_events: int = 0
     estimated_events: int = 0
 
+
 class BreakdownItem(BaseModel):
     dimension: str
     key: str
@@ -53,6 +57,7 @@ class BreakdownItem(BaseModel):
     cost_with_usd: float = 0.0
     cost_saved_usd: float = 0.0
 
+
 class ComparisonDataPoint(BaseModel):
     label: str
     timestamp: Optional[str] = None
@@ -63,6 +68,7 @@ class ComparisonDataPoint(BaseModel):
     cost_with_usd: float = 0.0
     cost_saved_usd: float = 0.0
     reduction_ratio: float = 0.0
+
 
 class ComparisonSeries(BaseModel):
     data_points: List[ComparisonDataPoint] = Field(default_factory=list)

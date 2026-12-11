@@ -1,27 +1,25 @@
-import sqlite3
 import json
+import sqlite3
 from contextlib import contextmanager
-from pathlib import Path
-from typing import List, Optional, Generator
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Generator, List, Optional
 
 from contextos.config import settings
-from contextos.models.agent import Agent, AgentStatus, AgentRole, TokenUsage, AgentPermissions
-from contextos.models.event import EventEnvelope, EventType
-from contextos.models.approval import ApprovalRequest, RiskLevel
-from contextos.models.memory import (
-    MemoryType,
-    MemoryItem,
-    DecisionRecord,
-    Checkpoint,
-    UniversalTurn,
-    UniversalSessionEnvelope,
+from contextos.models.agent import (
+    Agent,
+    AgentPermissions,
+    AgentRole,
+    AgentStatus,
+    TokenUsage,
 )
 from contextos.models.analytics import (
-    TokenRecord,
     AnalyticsSummary,
     BreakdownItem,
+    TokenRecord,
 )
+from contextos.models.approval import ApprovalRequest, RiskLevel
+from contextos.models.event import EventEnvelope, EventType
 from contextos.models.graph import (
     KGEdge,
     KGNode,
@@ -30,6 +28,15 @@ from contextos.models.graph import (
     KGRelation,
     utc_now_iso,
 )
+from contextos.models.memory import (
+    Checkpoint,
+    DecisionRecord,
+    MemoryItem,
+    MemoryType,
+    UniversalSessionEnvelope,
+    UniversalTurn,
+)
+
 
 class ConcurrencyConflictError(ValueError):
     """Raised when a stale version write attempts to overwrite a newer ADR or checkpoint."""
@@ -211,12 +218,24 @@ class DatabaseManager:
             )
             """)
 
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_project ON token_records(project_id)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_session ON token_records(session_id)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_agent ON token_records(agent_id)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_provider ON token_records(provider)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_model ON token_records(model)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_token_records_timestamp ON token_records(timestamp)")
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_project ON token_records(project_id)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_session ON token_records(session_id)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_agent ON token_records(agent_id)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_provider ON token_records(provider)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_model ON token_records(model)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_token_records_timestamp ON token_records(timestamp)"
+            )
 
             # Bi-Temporal Knowledge Graph schema migration (backward-compatible)
             cursor.execute("""
@@ -247,10 +266,18 @@ class DatabaseManager:
             )
             """)
 
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_source_valid ON kg_edges(source_id, valid_to)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_edges_target_valid ON kg_edges(target_id, valid_to)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_nodes_kind_status ON kg_nodes(kind, status)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_kg_nodes_canonical_ref ON kg_nodes(canonical_ref)")
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_kg_edges_source_valid ON kg_edges(source_id, valid_to)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_kg_edges_target_valid ON kg_edges(target_id, valid_to)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_kg_nodes_kind_status ON kg_nodes(kind, status)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_kg_nodes_canonical_ref ON kg_nodes(canonical_ref)"
+            )
             conn.commit()
 
         self._seed_canonical_fleet()
@@ -283,7 +310,12 @@ class DatabaseManager:
                             total_input_tokens=6200,
                             total_output_tokens=2400,
                         ),
-                        permissions=AgentPermissions(can_execute_shell=False, can_edit_files=True, can_git_commit=False, can_network=False),
+                        permissions=AgentPermissions(
+                            can_execute_shell=False,
+                            can_edit_files=True,
+                            can_git_commit=False,
+                            can_network=False,
+                        ),
                     ),
                     Agent(
                         id="ag-coder-01",
@@ -306,7 +338,12 @@ class DatabaseManager:
                             total_input_tokens=4150,
                             total_output_tokens=1280,
                         ),
-                        permissions=AgentPermissions(can_execute_shell=True, can_edit_files=True, can_git_commit=True, can_network=False),
+                        permissions=AgentPermissions(
+                            can_execute_shell=True,
+                            can_edit_files=True,
+                            can_git_commit=True,
+                            can_network=False,
+                        ),
                     ),
                     Agent(
                         id="ag-reviewer-01",
@@ -328,7 +365,12 @@ class DatabaseManager:
                             total_input_tokens=3100,
                             total_output_tokens=950,
                         ),
-                        permissions=AgentPermissions(can_execute_shell=False, can_edit_files=False, can_git_commit=False, can_network=False),
+                        permissions=AgentPermissions(
+                            can_execute_shell=False,
+                            can_edit_files=False,
+                            can_git_commit=False,
+                            can_network=False,
+                        ),
                     ),
                     Agent(
                         id="ag-researcher-01",
@@ -350,7 +392,12 @@ class DatabaseManager:
                             total_input_tokens=3400,
                             total_output_tokens=1100,
                         ),
-                        permissions=AgentPermissions(can_execute_shell=False, can_edit_files=False, can_git_commit=False, can_network=True),
+                        permissions=AgentPermissions(
+                            can_execute_shell=False,
+                            can_edit_files=False,
+                            can_git_commit=False,
+                            can_network=True,
+                        ),
                     ),
                     Agent(
                         id="ag-tester-01",
@@ -372,7 +419,12 @@ class DatabaseManager:
                             total_input_tokens=2800,
                             total_output_tokens=850,
                         ),
-                        permissions=AgentPermissions(can_execute_shell=True, can_edit_files=False, can_git_commit=False, can_network=False),
+                        permissions=AgentPermissions(
+                            can_execute_shell=True,
+                            can_edit_files=False,
+                            can_git_commit=False,
+                            can_network=False,
+                        ),
                     ),
                 ]
                 for agent in canonical_agents:
@@ -382,30 +434,33 @@ class DatabaseManager:
     def save_agent(self, agent: Agent):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO agents (
                 id, name, role, provider, model, status, current_task,
                 project_id, session_id, created_at, started_at, last_activity_at,
                 context_budget, token_usage, permissions, runtime_seconds
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                agent.id,
-                agent.name,
-                agent.role.value,
-                agent.provider,
-                agent.model,
-                agent.status.value,
-                agent.current_task,
-                agent.project_id,
-                agent.session_id,
-                agent.created_at.isoformat(),
-                agent.started_at.isoformat() if agent.started_at else None,
-                agent.last_activity_at.isoformat(),
-                agent.context_budget,
-                agent.token_usage.model_dump_json(),
-                agent.permissions.model_dump_json(),
-                agent.runtime_seconds,
-            ))
+            """,
+                (
+                    agent.id,
+                    agent.name,
+                    agent.role.value,
+                    agent.provider,
+                    agent.model,
+                    agent.status.value,
+                    agent.current_task,
+                    agent.project_id,
+                    agent.session_id,
+                    agent.created_at.isoformat(),
+                    agent.started_at.isoformat() if agent.started_at else None,
+                    agent.last_activity_at.isoformat(),
+                    agent.context_budget,
+                    agent.token_usage.model_dump_json(),
+                    agent.permissions.model_dump_json(),
+                    agent.runtime_seconds,
+                ),
+            )
             conn.commit()
 
     def get_agent(self, agent_id: str) -> Optional[Agent]:
@@ -436,11 +491,17 @@ class DatabaseManager:
             project_id=row["project_id"] or "contextos",
             session_id=row["session_id"] or "default_session",
             created_at=datetime.fromisoformat(row["created_at"]),
-            started_at=datetime.fromisoformat(row["started_at"]) if row["started_at"] else None,
+            started_at=datetime.fromisoformat(row["started_at"])
+            if row["started_at"]
+            else None,
             last_activity_at=datetime.fromisoformat(row["last_activity_at"]),
             context_budget=row["context_budget"] or 8000,
-            token_usage=TokenUsage.model_validate_json(row["token_usage"]) if row["token_usage"] else TokenUsage(),
-            permissions=AgentPermissions.model_validate_json(row["permissions"]) if row["permissions"] else AgentPermissions(),
+            token_usage=TokenUsage.model_validate_json(row["token_usage"])
+            if row["token_usage"]
+            else TokenUsage(),
+            permissions=AgentPermissions.model_validate_json(row["permissions"])
+            if row["permissions"]
+            else AgentPermissions(),
             runtime_seconds=row["runtime_seconds"] or 0,
         )
 
@@ -448,20 +509,25 @@ class DatabaseManager:
     def save_event(self, event: EventEnvelope):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO events (id, agent_id, session_id, type, timestamp, payload)
             VALUES (?, ?, ?, ?, ?, ?)
-            """, (
-                event.id,
-                event.agent_id,
-                event.session_id,
-                event.type.value,
-                event.timestamp.isoformat(),
-                json.dumps(event.payload),
-            ))
+            """,
+                (
+                    event.id,
+                    event.agent_id,
+                    event.session_id,
+                    event.type.value,
+                    event.timestamp.isoformat(),
+                    json.dumps(event.payload),
+                ),
+            )
             conn.commit()
 
-    def list_events(self, agent_id: Optional[str] = None, limit: int = 100) -> List[EventEnvelope]:
+    def list_events(
+        self, agent_id: Optional[str] = None, limit: int = 100
+    ) -> List[EventEnvelope]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             if agent_id:
@@ -491,31 +557,36 @@ class DatabaseManager:
     def save_approval(self, approval: ApprovalRequest):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO approvals (
                 id, agent_id, session_id, action_type, action_name,
                 command, arguments, risk_level, affected_resource, reason, timestamp, status
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                approval.id,
-                approval.agent_id,
-                approval.session_id,
-                approval.action_type,
-                approval.action_name,
-                approval.command,
-                json.dumps(approval.arguments),
-                approval.risk_level.value,
-                approval.affected_resource,
-                approval.reason,
-                approval.timestamp.isoformat(),
-                approval.status,
-            ))
+            """,
+                (
+                    approval.id,
+                    approval.agent_id,
+                    approval.session_id,
+                    approval.action_type,
+                    approval.action_name,
+                    approval.command,
+                    json.dumps(approval.arguments),
+                    approval.risk_level.value,
+                    approval.affected_resource,
+                    approval.reason,
+                    approval.timestamp.isoformat(),
+                    approval.status,
+                ),
+            )
             conn.commit()
 
     def update_approval(self, approval_id: str, status: str):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("UPDATE approvals SET status = ? WHERE id = ?", (status, approval_id))
+            cursor.execute(
+                "UPDATE approvals SET status = ? WHERE id = ?", (status, approval_id)
+            )
             conn.commit()
 
     def get_approval(self, approval_id: str) -> Optional[ApprovalRequest]:
@@ -531,7 +602,10 @@ class DatabaseManager:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             if status:
-                cursor.execute("SELECT * FROM approvals WHERE status = ? ORDER BY timestamp DESC", (status,))
+                cursor.execute(
+                    "SELECT * FROM approvals WHERE status = ? ORDER BY timestamp DESC",
+                    (status,),
+                )
             else:
                 cursor.execute("SELECT * FROM approvals ORDER BY timestamp DESC")
             rows = cursor.fetchall()
@@ -554,41 +628,49 @@ class DatabaseManager:
         )
 
     # Audit Logging
-    def log_audit(self, agent_id: Optional[str], action: str, status: str, details: str):
+    def log_audit(
+        self, agent_id: Optional[str], action: str, status: str, details: str
+    ):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT INTO audit_logs (agent_id, action, status, details, timestamp)
             VALUES (?, ?, ?, ?, ?)
-            """, (
-                agent_id,
-                action,
-                status,
-                details,
-                datetime.now(timezone.utc).isoformat(),
-            ))
+            """,
+                (
+                    agent_id,
+                    action,
+                    status,
+                    details,
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
             conn.commit()
 
     # Memory Operations
     def save_memory(self, memory: MemoryItem):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO memories (
                 id, project_id, session_id, type, content, tags, metadata, created_at, updated_at, access_count
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                memory.id,
-                memory.project_id,
-                memory.session_id,
-                memory.type.value,
-                memory.content,
-                json.dumps(memory.tags),
-                json.dumps(memory.metadata),
-                memory.created_at.isoformat(),
-                memory.updated_at.isoformat(),
-                memory.access_count,
-            ))
+            """,
+                (
+                    memory.id,
+                    memory.project_id,
+                    memory.session_id,
+                    memory.type.value,
+                    memory.content,
+                    json.dumps(memory.tags),
+                    json.dumps(memory.metadata),
+                    memory.created_at.isoformat(),
+                    memory.updated_at.isoformat(),
+                    memory.access_count,
+                ),
+            )
             try:
                 cursor.execute("DELETE FROM memories_fts WHERE id = ?", (memory.id,))
                 cursor.execute(
@@ -602,7 +684,10 @@ class DatabaseManager:
     def get_memory(self, memory_id: str) -> Optional[MemoryItem]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("UPDATE memories SET access_count = access_count + 1 WHERE id = ?", (memory_id,))
+            cursor.execute(
+                "UPDATE memories SET access_count = access_count + 1 WHERE id = ?",
+                (memory_id,),
+            )
             cursor.execute("SELECT * FROM memories WHERE id = ?", (memory_id,))
             row = cursor.fetchone()
             if not row:
@@ -634,11 +719,15 @@ class DatabaseManager:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             conditions = []
-            params = []
+            params: list[object] = []
 
             if memory_type:
                 conditions.append("m.type = ?")
-                params.append(memory_type.value if hasattr(memory_type, "value") else str(memory_type))
+                params.append(
+                    memory_type.value
+                    if hasattr(memory_type, "value")
+                    else str(memory_type)
+                )
 
             if project_id:
                 conditions.append("m.project_id = ?")
@@ -652,7 +741,9 @@ class DatabaseManager:
             fts_rows = None
             if query and query.strip():
                 try:
-                    clean_q = "".join(c for c in query if c.isalnum() or c in (" ", "_", "-")).strip()
+                    clean_q = "".join(
+                        c for c in query if c.isalnum() or c in (" ", "_", "-")
+                    ).strip()
                     if clean_q:
                         words = [w for w in clean_q.split() if len(w) > 1]
                         if words:
@@ -689,7 +780,11 @@ class DatabaseManager:
             # In-memory tag filtering if specified
             if tags:
                 tag_set = set(t.lower() for t in tags)
-                results = [r for r in results if tag_set.intersection(set(t.lower() for t in r.tags))]
+                results = [
+                    r
+                    for r in results
+                    if tag_set.intersection(set(t.lower() for t in r.tags))
+                ]
 
             return results
 
@@ -714,22 +809,25 @@ class DatabaseManager:
             cursor.execute("SELECT 1 FROM decisions WHERE id = ?", (decision.id,))
             existed = cursor.fetchone() is not None
             current_ver = self._decision_versions.get(decision.id, 1 if existed else 0)
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO decisions (
                 id, project_id, session_id, title, context, decision, consequences, status, alternatives_considered, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                decision.id,
-                decision.project_id,
-                decision.session_id,
-                decision.title,
-                decision.context,
-                decision.decision,
-                decision.consequences,
-                decision.status,
-                json.dumps(decision.alternatives_considered),
-                decision.created_at.isoformat(),
-            ))
+            """,
+                (
+                    decision.id,
+                    decision.project_id,
+                    decision.session_id,
+                    decision.title,
+                    decision.context,
+                    decision.decision,
+                    decision.consequences,
+                    decision.status,
+                    json.dumps(decision.alternatives_considered),
+                    decision.created_at.isoformat(),
+                ),
+            )
             conn.commit()
             self._decision_versions[decision.id] = current_ver + 1
 
@@ -750,9 +848,13 @@ class DatabaseManager:
             cursor = conn.cursor()
             cursor.execute("BEGIN IMMEDIATE")
             try:
-                cursor.execute("SELECT created_at FROM decisions WHERE id = ?", (decision.id,))
+                cursor.execute(
+                    "SELECT created_at FROM decisions WHERE id = ?", (decision.id,)
+                )
                 row = cursor.fetchone()
-                current_ver = self._decision_versions.get(decision.id, 1 if row is not None else 0)
+                current_ver = self._decision_versions.get(
+                    decision.id, 1 if row is not None else 0
+                )
 
                 if expected_version is not None and expected_version != current_ver:
                     raise ConcurrencyConflictError(
@@ -762,7 +864,10 @@ class DatabaseManager:
 
                 if row is not None:
                     existing_created = datetime.fromisoformat(row["created_at"])
-                    if expected_created_at is not None and existing_created != expected_created_at:
+                    if (
+                        expected_created_at is not None
+                        and existing_created != expected_created_at
+                    ):
                         raise ConcurrencyConflictError(
                             f"Stale ADR write for '{decision.id}': timestamp mismatch"
                         )
@@ -771,22 +876,25 @@ class DatabaseManager:
                             f"Stale ADR write for '{decision.id}': incoming timestamp precedes stored record"
                         )
 
-                cursor.execute("""
+                cursor.execute(
+                    """
                 INSERT OR REPLACE INTO decisions (
                     id, project_id, session_id, title, context, decision, consequences, status, alternatives_considered, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    decision.id,
-                    decision.project_id,
-                    decision.session_id,
-                    decision.title,
-                    decision.context,
-                    decision.decision,
-                    decision.consequences,
-                    decision.status,
-                    json.dumps(decision.alternatives_considered),
-                    decision.created_at.isoformat(),
-                ))
+                """,
+                    (
+                        decision.id,
+                        decision.project_id,
+                        decision.session_id,
+                        decision.title,
+                        decision.context,
+                        decision.decision,
+                        decision.consequences,
+                        decision.status,
+                        json.dumps(decision.alternatives_considered),
+                        decision.created_at.isoformat(),
+                    ),
+                )
                 cursor.execute("COMMIT")
                 self._decision_versions[decision.id] = current_ver + 1
                 return decision
@@ -807,12 +915,12 @@ class DatabaseManager:
         self,
         project_id: Optional[str] = None,
         session_id: Optional[str] = None,
-        limit: int = 50
+        limit: int = 50,
     ) -> List[DecisionRecord]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             conditions = []
-            params = []
+            params: list[object] = []
             if project_id:
                 conditions.append("project_id = ?")
                 params.append(project_id)
@@ -845,38 +953,49 @@ class DatabaseManager:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             if "version" not in checkpoint.metadata:
-                cursor.execute("SELECT metadata FROM checkpoints WHERE id = ?", (checkpoint.id,))
+                cursor.execute(
+                    "SELECT metadata FROM checkpoints WHERE id = ?", (checkpoint.id,)
+                )
                 row = cursor.fetchone()
                 if row is not None:
                     prev_meta = json.loads(row["metadata"])
-                    checkpoint.metadata["version"] = int(prev_meta.get("version", 1)) + 1
+                    checkpoint.metadata["version"] = (
+                        int(prev_meta.get("version", 1)) + 1
+                    )
                 else:
                     cursor.execute(
                         "SELECT metadata FROM checkpoints WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1",
                         (checkpoint.session_id,),
                     )
                     latest = cursor.fetchone()
-                    prev_ver = int(json.loads(latest["metadata"]).get("version", 1)) if latest is not None else 0
+                    prev_ver = (
+                        int(json.loads(latest["metadata"]).get("version", 1))
+                        if latest is not None
+                        else 0
+                    )
                     checkpoint.metadata["version"] = prev_ver + 1
 
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO checkpoints (
                 id, project_id, session_id, agent_id, timestamp, state_summary,
                 active_task, modified_files, open_decisions, context_tokens_used, metadata
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                checkpoint.id,
-                checkpoint.project_id,
-                checkpoint.session_id,
-                checkpoint.agent_id,
-                checkpoint.timestamp.isoformat(),
-                checkpoint.state_summary,
-                checkpoint.active_task,
-                json.dumps(checkpoint.modified_files),
-                json.dumps(checkpoint.open_decisions),
-                checkpoint.context_tokens_used,
-                json.dumps(checkpoint.metadata),
-            ))
+            """,
+                (
+                    checkpoint.id,
+                    checkpoint.project_id,
+                    checkpoint.session_id,
+                    checkpoint.agent_id,
+                    checkpoint.timestamp.isoformat(),
+                    checkpoint.state_summary,
+                    checkpoint.active_task,
+                    json.dumps(checkpoint.modified_files),
+                    json.dumps(checkpoint.open_decisions),
+                    checkpoint.context_tokens_used,
+                    json.dumps(checkpoint.metadata),
+                ),
+            )
             conn.commit()
 
     def save_checkpoint_checked(
@@ -925,24 +1044,27 @@ class DatabaseManager:
                         )
 
                 checkpoint.metadata["version"] = current_ver + 1
-                cursor.execute("""
+                cursor.execute(
+                    """
                 INSERT OR REPLACE INTO checkpoints (
                     id, project_id, session_id, agent_id, timestamp, state_summary,
                     active_task, modified_files, open_decisions, context_tokens_used, metadata
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    checkpoint.id,
-                    checkpoint.project_id,
-                    checkpoint.session_id,
-                    checkpoint.agent_id,
-                    checkpoint.timestamp.isoformat(),
-                    checkpoint.state_summary,
-                    checkpoint.active_task,
-                    json.dumps(checkpoint.modified_files),
-                    json.dumps(checkpoint.open_decisions),
-                    checkpoint.context_tokens_used,
-                    json.dumps(checkpoint.metadata),
-                ))
+                """,
+                    (
+                        checkpoint.id,
+                        checkpoint.project_id,
+                        checkpoint.session_id,
+                        checkpoint.agent_id,
+                        checkpoint.timestamp.isoformat(),
+                        checkpoint.state_summary,
+                        checkpoint.active_task,
+                        json.dumps(checkpoint.modified_files),
+                        json.dumps(checkpoint.open_decisions),
+                        checkpoint.context_tokens_used,
+                        json.dumps(checkpoint.metadata),
+                    ),
+                )
                 cursor.execute("COMMIT")
                 return checkpoint
             except Exception:
@@ -962,12 +1084,12 @@ class DatabaseManager:
         self,
         project_id: Optional[str] = None,
         session_id: Optional[str] = None,
-        limit: int = 20
+        limit: int = 20,
     ) -> List[Checkpoint]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             conditions = []
-            params = []
+            params: list[object] = []
             if project_id:
                 conditions.append("project_id = ?")
                 params.append(project_id)
@@ -1000,27 +1122,35 @@ class DatabaseManager:
     def save_session_envelope(self, envelope: UniversalSessionEnvelope):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO session_envelopes (
                 id, session_id, source_agent, title, summary, turns, artifacts, decisions, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                envelope.id,
-                envelope.session_id,
-                envelope.source_agent,
-                envelope.title,
-                envelope.summary,
-                json.dumps([t.model_dump(mode="json") for t in envelope.turns]),
-                json.dumps(envelope.artifacts),
-                json.dumps(envelope.decisions),
-                envelope.created_at.isoformat(),
-            ))
+            """,
+                (
+                    envelope.id,
+                    envelope.session_id,
+                    envelope.source_agent,
+                    envelope.title,
+                    envelope.summary,
+                    json.dumps([t.model_dump(mode="json") for t in envelope.turns]),
+                    json.dumps(envelope.artifacts),
+                    json.dumps(envelope.decisions),
+                    envelope.created_at.isoformat(),
+                ),
+            )
             conn.commit()
 
-    def get_session_envelope(self, session_id: str) -> Optional[UniversalSessionEnvelope]:
+    def get_session_envelope(
+        self, session_id: str
+    ) -> Optional[UniversalSessionEnvelope]:
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM session_envelopes WHERE session_id = ? ORDER BY created_at DESC LIMIT 1", (session_id,))
+            cursor.execute(
+                "SELECT * FROM session_envelopes WHERE session_id = ? ORDER BY created_at DESC LIMIT 1",
+                (session_id,),
+            )
             row = cursor.fetchone()
             if not row:
                 return None
@@ -1041,34 +1171,37 @@ class DatabaseManager:
     def save_token_record(self, record: TokenRecord):
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
             INSERT OR REPLACE INTO token_records (
                 id, timestamp, project_id, session_id, agent_id, task_id,
                 provider, model, candidate_tokens, selected_tokens, output_tokens,
                 tokens_avoided, cache_hit_tokens, cost_without_usd, cost_with_usd,
                 cost_saved_usd, bytes_avoided, estimated, metadata
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                record.id,
-                record.timestamp.isoformat(),
-                record.project_id,
-                record.session_id,
-                record.agent_id,
-                record.task_id,
-                record.provider,
-                record.model,
-                record.candidate_tokens,
-                record.selected_tokens,
-                record.output_tokens,
-                record.tokens_avoided,
-                record.cache_hit_tokens,
-                record.cost_without_usd,
-                record.cost_with_usd,
-                record.cost_saved_usd,
-                record.bytes_avoided,
-                1 if record.estimated else 0,
-                json.dumps(record.metadata),
-            ))
+            """,
+                (
+                    record.id,
+                    record.timestamp.isoformat(),
+                    record.project_id,
+                    record.session_id,
+                    record.agent_id,
+                    record.task_id,
+                    record.provider,
+                    record.model,
+                    record.candidate_tokens,
+                    record.selected_tokens,
+                    record.output_tokens,
+                    record.tokens_avoided,
+                    record.cache_hit_tokens,
+                    record.cost_without_usd,
+                    record.cost_with_usd,
+                    record.cost_saved_usd,
+                    record.bytes_avoided,
+                    1 if record.estimated else 0,
+                    json.dumps(record.metadata),
+                ),
+            )
             conn.commit()
 
     def _row_to_token_record(self, row: sqlite3.Row) -> TokenRecord:
@@ -1104,7 +1237,7 @@ class DatabaseManager:
         with self.get_connection() as conn:
             cursor = conn.cursor()
             conditions = []
-            params = []
+            params: list[object] = []
             if project_id:
                 conditions.append("project_id = ?")
                 params.append(project_id)
@@ -1164,8 +1297,14 @@ class DatabaseManager:
             total_avoid = row["total_avoided"]
             est_count = row["estimated_count"]
             rep_count = row["reported_count"]
-            ratio = round((total_avoid / total_cand) * 100.0, 2) if total_cand > 0 else 0.0
-            est_pct = round((est_count / total_events) * 100.0, 1) if total_events > 0 else 100.0
+            ratio = (
+                round((total_avoid / total_cand) * 100.0, 2) if total_cand > 0 else 0.0
+            )
+            est_pct = (
+                round((est_count / total_events) * 100.0, 1)
+                if total_events > 0
+                else 100.0
+            )
 
             return AnalyticsSummary(
                 total_events=total_events,
@@ -1273,7 +1412,9 @@ class DatabaseManager:
             version=int(row["version"]),
         )
 
-    def upsert_kg_node(self, node: KGNode, expected_version: Optional[int] = None) -> KGNode:
+    def upsert_kg_node(
+        self, node: KGNode, expected_version: Optional[int] = None
+    ) -> KGNode:
         """Atomically insert or update a kg_nodes row with monotonic optimistic version locking."""
         with self.get_connection() as conn:
             conn.isolation_level = None
@@ -1289,7 +1430,10 @@ class DatabaseManager:
 
                 if existing is not None:
                     current_version = int(existing["version"])
-                    if expected_version is not None and expected_version != current_version:
+                    if (
+                        expected_version is not None
+                        and expected_version != current_version
+                    ):
                         raise ConcurrencyConflictError(
                             f"Stale kg_node write for '{node.canonical_ref}': "
                             f"expected version {expected_version}, current version is {current_version}"
@@ -1355,7 +1499,11 @@ class DatabaseManager:
                 )
                 cursor.execute("COMMIT")
                 return node.model_copy(
-                    update={"version": 1, "created_at": created_iso, "updated_at": now_iso}
+                    update={
+                        "version": 1,
+                        "created_at": created_iso,
+                        "updated_at": now_iso,
+                    }
                 )
             except Exception:
                 cursor.execute("ROLLBACK")
@@ -1395,7 +1543,9 @@ class DatabaseManager:
             )
             return [self._row_to_kg_node(r) for r in cursor.fetchall()]
 
-    def upsert_kg_edge(self, edge: KGEdge, expected_version: Optional[int] = None) -> KGEdge:
+    def upsert_kg_edge(
+        self, edge: KGEdge, expected_version: Optional[int] = None
+    ) -> KGEdge:
         """Atomically insert or update a kg_edges row with monotonic optimistic version locking."""
         with self.get_connection() as conn:
             conn.isolation_level = None
@@ -1417,7 +1567,10 @@ class DatabaseManager:
 
                 if existing is not None:
                     current_version = int(existing["version"])
-                    if expected_version is not None and expected_version != current_version:
+                    if (
+                        expected_version is not None
+                        and expected_version != current_version
+                    ):
                         raise ConcurrencyConflictError(
                             f"Stale kg_edge write for '{existing['id']}': "
                             f"expected version {expected_version}, current version is {current_version}"
@@ -1431,7 +1584,9 @@ class DatabaseManager:
                         """,
                         (
                             edge.valid_to,
-                            edge.commit_sha if edge.commit_sha is not None else existing["commit_sha"],
+                            edge.commit_sha
+                            if edge.commit_sha is not None
+                            else existing["commit_sha"],
                             edge.weight,
                             new_version,
                             existing["id"],
@@ -1445,7 +1600,9 @@ class DatabaseManager:
                         relation=KGRelation(existing["relation"]),
                         valid_from=existing["valid_from"],
                         valid_to=edge.valid_to,
-                        commit_sha=edge.commit_sha if edge.commit_sha is not None else existing["commit_sha"],
+                        commit_sha=edge.commit_sha
+                        if edge.commit_sha is not None
+                        else existing["commit_sha"],
                         weight=edge.weight,
                         version=new_version,
                     )
@@ -1583,7 +1740,9 @@ class DatabaseManager:
                 )
                 old_row = cursor.fetchone()
                 if old_row is None:
-                    raise ValueError(f"Node '{old_id_or_ref}' not found for superseding")
+                    raise ValueError(
+                        f"Node '{old_id_or_ref}' not found for superseding"
+                    )
 
                 old_id = old_row["id"]
                 old_new_ver = int(old_row["version"]) + 1
@@ -1752,7 +1911,9 @@ class DatabaseManager:
             placeholders = ",".join("?" for _ in anchor_refs)
 
             if as_of is not None:
-                edge_time_clause = "e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?)"
+                edge_time_clause = (
+                    "e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?)"
+                )
                 node_time_clause = "n.created_at <= ?"
                 edge_params: List[object] = [as_of, as_of]
                 node_params: List[object] = [as_of]
@@ -1839,6 +2000,7 @@ class DatabaseManager:
 
             return nodes, edges, hop_by_id, rel_by_id
 
+
 class DatabaseProxy:
     def __init__(self, target: DatabaseManager):
         self._target = target
@@ -1852,6 +2014,6 @@ class DatabaseProxy:
     def __getattr__(self, name: str):
         return getattr(self._target, name)
 
+
 _default_db = DatabaseManager()
 db = DatabaseProxy(_default_db)
-

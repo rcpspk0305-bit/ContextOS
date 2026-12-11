@@ -1,8 +1,10 @@
 import uuid
-from enum import Enum
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
+
 
 class MemoryType(str, Enum):
     SEMANTIC = "semantic"
@@ -11,6 +13,7 @@ class MemoryType(str, Enum):
     TASK = "task"
     FAILURE = "failure"
     CODE_REFERENCE = "code_reference"
+
 
 class MemoryItem(BaseModel):
     id: str = Field(default_factory=lambda: f"mem_{uuid.uuid4().hex[:12]}")
@@ -25,6 +28,7 @@ class MemoryItem(BaseModel):
     access_count: int = 0
     relevance_score: Optional[float] = None
 
+
 class DecisionRecord(BaseModel):
     id: str = Field(default_factory=lambda: f"adr_{uuid.uuid4().hex[:10]}")
     project_id: str = "contextos"
@@ -36,6 +40,7 @@ class DecisionRecord(BaseModel):
     status: str = "accepted"  # proposed, accepted, deprecated, superseded
     alternatives_considered: List[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
 
 class Checkpoint(BaseModel):
     id: str = Field(default_factory=lambda: f"chk_{uuid.uuid4().hex[:12]}")
@@ -50,6 +55,7 @@ class Checkpoint(BaseModel):
     context_tokens_used: int = 0
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
+
 # Universal Session Handoff Envelopes (adapted from mem0ai/openmemory Apache-2.0)
 class UniversalTurn(BaseModel):
     id: str = Field(default_factory=lambda: f"turn_{uuid.uuid4().hex[:8]}")
@@ -59,6 +65,7 @@ class UniversalTurn(BaseModel):
     tool_calls: Optional[List[Dict[str, Any]]] = None
     tool_results: Optional[List[Dict[str, Any]]] = None
     tokens: Optional[int] = None
+
 
 class UniversalSessionEnvelope(BaseModel):
     id: str = Field(default_factory=lambda: f"env_{uuid.uuid4().hex[:12]}")

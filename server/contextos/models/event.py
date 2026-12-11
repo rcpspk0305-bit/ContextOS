@@ -1,8 +1,10 @@
 import uuid
-from enum import Enum
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Dict
+
 from pydantic import BaseModel, Field
+
 
 class EventType(str, Enum):
     AGENT_STARTED = "agent.started"
@@ -25,6 +27,7 @@ class EventType(str, Enum):
     GRAPH_CONSOLIDATION_COMPLETED = "graph.consolidation_completed"
     GRAPH_RULE_PROMOTED = "graph.rule_promoted"
     GRAPH_RULE_ARCHIVED = "graph.rule_archived"
+
 
 class EventEnvelope(BaseModel):
     id: str = Field(default_factory=lambda: f"evt_{uuid.uuid4().hex[:12]}")

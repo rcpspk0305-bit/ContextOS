@@ -1,7 +1,9 @@
-from enum import Enum
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Optional
+
 from pydantic import BaseModel, Field
+
 
 class AgentRole(str, Enum):
     PLANNER = "PLANNER"
@@ -9,6 +11,7 @@ class AgentRole(str, Enum):
     REVIEWER = "REVIEWER"
     RESEARCHER = "RESEARCHER"
     TESTER = "TESTER"
+
 
 class AgentStatus(str, Enum):
     IDLE = "IDLE"
@@ -20,11 +23,13 @@ class AgentStatus(str, Enum):
     FAILED = "FAILED"
     STOPPED = "STOPPED"
 
+
 class AgentPermissions(BaseModel):
     can_execute_shell: bool = False
     can_edit_files: bool = True
     can_git_commit: bool = False
     can_network: bool = False
+
 
 class TokenUsage(BaseModel):
     candidate_tokens: int = 0
@@ -35,6 +40,7 @@ class TokenUsage(BaseModel):
     total_input_tokens: int = 0
     total_output_tokens: int = 0
     reused_cached_tokens: int = 0
+
 
 class Agent(BaseModel):
     id: str
@@ -48,7 +54,9 @@ class Agent(BaseModel):
     session_id: str = "default_session"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     started_at: Optional[datetime] = None
-    last_activity_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_activity_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
     context_budget: int = 8000
     token_usage: TokenUsage = Field(default_factory=TokenUsage)
     permissions: AgentPermissions = Field(default_factory=AgentPermissions)

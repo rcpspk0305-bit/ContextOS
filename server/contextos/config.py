@@ -1,6 +1,7 @@
-import os
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CONTEXTOS_")
@@ -22,7 +23,13 @@ class Settings(BaseSettings):
 
     # Secret redaction pattern substrings/keys
     SENSITIVE_KEY_PATTERNS: list[str] = [
-        "KEY", "SECRET", "TOKEN", "PASSWORD", "AUTH", "CREDENTIAL", "PRIVATE"
+        "KEY",
+        "SECRET",
+        "TOKEN",
+        "PASSWORD",
+        "AUTH",
+        "CREDENTIAL",
+        "PRIVATE",
     ]
 
     @property
@@ -34,5 +41,5 @@ class Settings(BaseSettings):
     def workspace_root(self) -> Path:
         return self.PROJECT_ROOT
 
-settings = Settings()
 
+settings = Settings()
