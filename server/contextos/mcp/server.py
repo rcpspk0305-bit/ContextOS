@@ -1,26 +1,26 @@
-import json
 import subprocess
-from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP
 
+import contextos.storage.db as db_mod
 from contextos.config import settings
-from contextos.models.agent import AgentRole, AgentStatus
-from contextos.models.memory import MemoryType
-from contextos.models.event import EventType, EventEnvelope
 from contextos.context.compiler import context_compiler
-from contextos.memory.engine import memory_engine
-from contextos.memory.knowledge_graph import knowledge_graph
-from contextos.models.graph import KGNodeKind, KGNodeStatus, KGRelation
 from contextos.memory.adapters import (
-    CodexSessionAdapter,
     AGYSessionAdapter,
+    BaseSessionAdapter,
+    CodexSessionAdapter,
     GenericJsonSessionAdapter,
 )
-from contextos.runtime.supervisor import agent_runtime
+from contextos.memory.engine import memory_engine
+from contextos.memory.knowledge_graph import knowledge_graph
+from contextos.models.agent import AgentRole, AgentStatus
+from contextos.models.event import EventEnvelope, EventType
+from contextos.models.graph import KGNodeKind, KGNodeStatus, KGRelation
+from contextos.models.memory import MemoryType
 from contextos.runtime.event_bus import event_bus
-import contextos.storage.db as db_mod
+from contextos.runtime.supervisor import agent_runtime
+
 
 def create_mcp_server() -> FastMCP:
     """Creates and configures the ContextOS FastMCP v2 server instance with all 17 tools."""
@@ -71,7 +71,9 @@ def create_mcp_server() -> FastMCP:
                 timeout=5,
             )
             if diff_res.returncode == 0:
-                modified_count = len([l for l in diff_res.stdout.splitlines() if l.strip()])
+                modified_count = len(
+                    [line for line in diff_res.stdout.splitlines() if line.strip()]
+                )
         except Exception:
             pass
 
@@ -135,7 +137,9 @@ def create_mcp_server() -> FastMCP:
 
     # 5. memory_search
     @mcp.tool()
-    async def memory_search(query: str, memory_type: Optional[str] = None, limit: int = 10) -> List[Dict[str, Any]]:
+    async def memory_search(
+        query: str, memory_type: Optional[str] = None, limit: int = 10
+    ) -> List[Dict[str, Any]]:
         """Search persistent semantic, episodic, task, and failure memories."""
         m_type = MemoryType(memory_type) if memory_type else None
         items = await memory_engine.recall(query=query, memory_type=m_type, limit=limit)
@@ -202,14 +206,19 @@ def create_mcp_server() -> FastMCP:
         resumption = memory_engine.resume(checkpoint_id_or_session_id)
         # Convert Pydantic objects to json dicts
         resumption["checkpoint"] = resumption["checkpoint"].model_dump(mode="json")
-        resumption["decisions"] = [d.model_dump(mode="json") for d in resumption["decisions"]]
+        resumption["decisions"] = [
+            d.model_dump(mode="json") for d in resumption["decisions"]
+        ]
         return resumption
 
     # 10. session_import
     @mcp.tool()
-    async def session_import(source_agent: str, session_data: Dict[str, Any]) -> Dict[str, Any]:
+    async def session_import(
+        source_agent: str, session_data: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Import external conversation turn formats (Codex, AGY, or Generic) into a Universal Envelope."""
         source = source_agent.lower()
+        adapter: BaseSessionAdapter
         if source == "codex":
             adapter = CodexSessionAdapter()
         elif source == "agy":
@@ -243,10 +252,16 @@ def create_mcp_server() -> FastMCP:
 
     # 13. agent_delegate
     @mcp.tool()
-    async def agent_delegate(from_agent_id: str, to_role: str, task: str) -> Dict[str, Any]:
+    async def agent_delegate(
+        from_agent_id: str, to_role: str, task: str
+    ) -> Dict[str, Any]:
         """Delegate a subtask to a new specialized agent (e.g. from Coder to Reviewer or Architect)."""
         role_key = to_role.upper()
-        role_enum = AgentRole[role_key] if role_key in AgentRole.__members__ else AgentRole.CODER
+        role_enum = (
+            AgentRole[role_key]
+            if role_key in AgentRole.__members__
+            else AgentRole.CODER
+        )
         sub_agent = agent_runtime.create_agent(
             name=f"Delegated {to_role.capitalize()} Agent",
             role=role_enum,
@@ -294,14 +309,20 @@ def create_mcp_server() -> FastMCP:
 
     # 15. task_update
     @mcp.tool()
-    async def task_update(agent_id: str, item_id: str, completed: bool = True) -> Dict[str, Any]:
+    async def task_update(
+        agent_id: str, item_id: str, completed: bool = True
+    ) -> Dict[str, Any]:
         """Update checklist milestone status for an agent's active task tracker."""
         tracker = agent_runtime._active_task_trackers.get(agent_id)
         if not tracker:
             raise ValueError(f"No active task tracker found for agent '{agent_id}'")
         if completed:
             msg = tracker.mark_completed(item_id)
-            return {"status": "updated", "message": msg, "progress": tracker.get_progress_summary()}
+            return {
+                "status": "updated",
+                "message": msg,
+                "progress": tracker.get_progress_summary(),
+            }
         return {"status": "unchanged", "progress": tracker.get_progress_summary()}
 
     # 16. git_diff_summary
@@ -348,7 +369,11 @@ def create_mcp_server() -> FastMCP:
         total_candidate = sum(e.payload.get("candidate_tokens", 0) for e in ctx_events)
         total_selected = sum(e.payload.get("total_tokens", 0) for e in ctx_events)
         total_avoided = sum(e.payload.get("tokens_avoided", 0) for e in ctx_events)
-        overall_ratio = round((total_avoided / total_candidate) * 100.0, 2) if total_candidate > 0 else 0.0
+        overall_ratio = (
+            round((total_avoided / total_candidate) * 100.0, 2)
+            if total_candidate > 0
+            else 0.0
+        )
 
         return {
             "total_compilations": len(ctx_events),
@@ -433,5 +458,6 @@ def create_mcp_server() -> FastMCP:
         }
 
     return mcp
+
 
 mcp_server = create_mcp_server()

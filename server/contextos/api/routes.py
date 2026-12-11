@@ -1,41 +1,44 @@
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from contextos.models.agent import Agent, AgentRole, AgentPermissions
-from contextos.models.approval import ApprovalRequest, ApprovalDecision
-from contextos.models.event import EventEnvelope, EventType
-from contextos.models.memory import (
-    MemoryType,
-    MemoryItem,
-    DecisionRecord,
-    Checkpoint,
-    UniversalSessionEnvelope,
-)
-from contextos.models.context import ContextBundle
-from contextos.runtime.supervisor import agent_runtime
-from contextos.memory.engine import memory_engine
+import contextos.storage.db as db_mod
+from contextos.analytics.engine import analytics_engine
+from contextos.context.compiler import context_compiler
 from contextos.memory.adapters import (
-    CodexSessionAdapter,
     AGYSessionAdapter,
+    BaseSessionAdapter,
+    CodexSessionAdapter,
     GenericJsonSessionAdapter,
 )
-from contextos.context.compiler import context_compiler
 from contextos.memory.code_graph import code_graph_indexer
 from contextos.memory.consolidator import procedural_consolidator
+from contextos.memory.engine import memory_engine
 from contextos.memory.knowledge_graph import knowledge_graph
-from contextos.models.graph import ConsolidationReport, KGNodeKind, KGNodeStatus
-from contextos.runtime.event_bus import event_bus
+from contextos.models.agent import Agent, AgentRole
 from contextos.models.analytics import (
-    TokenRecord,
     AnalyticsSummary,
     BreakdownItem,
     ComparisonSeries,
+    TokenRecord,
 )
-from contextos.analytics.engine import analytics_engine
-import contextos.storage.db as db_mod
+from contextos.models.approval import ApprovalDecision, ApprovalRequest
+from contextos.models.context import ContextBundle
+from contextos.models.event import EventEnvelope, EventType
+from contextos.models.graph import ConsolidationReport, KGNodeStatus
+from contextos.models.memory import (
+    Checkpoint,
+    DecisionRecord,
+    MemoryItem,
+    MemoryType,
+    UniversalSessionEnvelope,
+)
+from contextos.runtime.event_bus import event_bus
+from contextos.runtime.supervisor import agent_runtime
 
 router = APIRouter(prefix="/api")
+
 
 class CreateAgentRequest(BaseModel):
     name: str
@@ -45,11 +48,14 @@ class CreateAgentRequest(BaseModel):
     task: str = ""
     context_budget: int = 8000
 
+
 class MessageRequest(BaseModel):
     content: str
 
+
 class ResolveApprovalRequest(BaseModel):
     decision: ApprovalDecision
+
 
 # Health
 @router.get("/health")
@@ -63,10 +69,12 @@ def get_health():
         "timestamp": ts,
     }
 
+
 # Agent Fleet Endpoints
 @router.get("/agents", response_model=List[Agent])
 def list_agents():
     return agent_runtime.list_agents()
+
 
 @router.post("/agents", response_model=Agent)
 def create_agent(req: CreateAgentRequest):
@@ -79,12 +87,14 @@ def create_agent(req: CreateAgentRequest):
         context_budget=req.context_budget,
     )
 
+
 @router.get("/agents/{agent_id}", response_model=Agent)
 def get_agent(agent_id: str):
     agent = agent_runtime.get_agent(agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
+
 
 @router.post("/agents/{agent_id}/start", response_model=Agent)
 async def start_agent(agent_id: str):
@@ -93,12 +103,14 @@ async def start_agent(agent_id: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
 @router.post("/agents/{agent_id}/pause", response_model=Agent)
 async def pause_agent(agent_id: str):
     try:
         return await agent_runtime.pause_agent(agent_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
 
 @router.post("/agents/{agent_id}/resume", response_model=Agent)
 async def resume_agent(agent_id: str):
@@ -107,12 +119,14 @@ async def resume_agent(agent_id: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
 @router.post("/agents/{agent_id}/stop", response_model=Agent)
 async def stop_agent(agent_id: str):
     try:
         return await agent_runtime.stop_agent(agent_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
 
 @router.post("/agents/{agent_id}/message")
 async def send_agent_message(agent_id: str, req: MessageRequest):
@@ -121,9 +135,11 @@ async def send_agent_message(agent_id: str, req: MessageRequest):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
 @router.get("/agents/{agent_id}/events", response_model=List[EventEnvelope])
 def get_agent_events(agent_id: str, limit: int = Query(default=100, le=500)):
     return agent_runtime.get_events(agent_id=agent_id, limit=limit)
+
 
 @router.get("/agents/{agent_id}/metrics")
 def get_agent_metrics(agent_id: str):
@@ -132,10 +148,12 @@ def get_agent_metrics(agent_id: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
 # Human-in-the-Loop Approvals Endpoints
 @router.get("/approvals", response_model=List[ApprovalRequest])
 def list_approvals(status: Optional[str] = None):
     return db_mod.db.list_approvals(status=status)
+
 
 @router.post("/approvals/{approval_id}/resolve")
 async def resolve_approval(approval_id: str, req: ResolveApprovalRequest):
@@ -143,6 +161,7 @@ async def resolve_approval(approval_id: str, req: ResolveApprovalRequest):
         return await agent_runtime.reject_tool(approval_id)
     else:
         return await agent_runtime.approve_tool(approval_id, req.decision)
+
 
 # Memory Engine Endpoints
 class CreateMemoryRequest(BaseModel):
@@ -153,6 +172,7 @@ class CreateMemoryRequest(BaseModel):
     tags: List[str] = []
     metadata: Dict[str, Any] = {}
 
+
 class CreateDecisionRequest(BaseModel):
     title: str
     context: str
@@ -162,6 +182,7 @@ class CreateDecisionRequest(BaseModel):
     alternatives_considered: List[str] = []
     project_id: str = "contextos"
     session_id: str = "default_session"
+
 
 class CreateCheckpointRequest(BaseModel):
     session_id: str
@@ -174,9 +195,11 @@ class CreateCheckpointRequest(BaseModel):
     project_id: str = "contextos"
     metadata: Dict[str, Any] = {}
 
+
 class ImportSessionRequest(BaseModel):
     source_agent: str  # codex, agy, generic
     data: Dict[str, Any]
+
 
 @router.get("/memories", response_model=List[MemoryItem])
 async def search_memories(
@@ -196,6 +219,7 @@ async def search_memories(
         limit=limit,
     )
 
+
 @router.post("/memories", response_model=MemoryItem)
 async def create_memory(req: CreateMemoryRequest):
     return await memory_engine.remember(
@@ -207,6 +231,7 @@ async def create_memory(req: CreateMemoryRequest):
         metadata=req.metadata,
     )
 
+
 @router.delete("/memories/{memory_id}")
 def delete_memory(memory_id: str):
     success = memory_engine.forget(memory_id)
@@ -214,13 +239,17 @@ def delete_memory(memory_id: str):
         raise HTTPException(status_code=404, detail="Memory not found")
     return {"status": "deleted", "memory_id": memory_id}
 
+
 @router.get("/decisions", response_model=List[DecisionRecord])
 def list_decisions(
     project_id: Optional[str] = None,
     session_id: Optional[str] = None,
     limit: int = Query(default=50, le=200),
 ):
-    return memory_engine.get_decisions(project_id=project_id, session_id=session_id, limit=limit)
+    return memory_engine.get_decisions(
+        project_id=project_id, session_id=session_id, limit=limit
+    )
+
 
 @router.post("/decisions", response_model=DecisionRecord)
 def create_decision(req: CreateDecisionRequest):
@@ -234,6 +263,7 @@ def create_decision(req: CreateDecisionRequest):
         project_id=req.project_id,
         session_id=req.session_id,
     )
+
 
 @router.post("/checkpoints", response_model=Checkpoint)
 def create_checkpoint(req: CreateCheckpointRequest):
@@ -249,6 +279,7 @@ def create_checkpoint(req: CreateCheckpointRequest):
         metadata=req.metadata,
     )
 
+
 @router.get("/checkpoints/{checkpoint_id}", response_model=Checkpoint)
 def get_checkpoint(checkpoint_id: str):
     chk = db_mod.db.get_checkpoint(checkpoint_id)
@@ -256,13 +287,17 @@ def get_checkpoint(checkpoint_id: str):
         raise HTTPException(status_code=404, detail="Checkpoint not found")
     return chk
 
+
 @router.get("/checkpoints", response_model=List[Checkpoint])
 def list_checkpoints(
     project_id: Optional[str] = None,
     session_id: Optional[str] = None,
     limit: int = Query(default=20, le=100),
 ):
-    return db_mod.db.list_checkpoints(project_id=project_id, session_id=session_id, limit=limit)
+    return db_mod.db.list_checkpoints(
+        project_id=project_id, session_id=session_id, limit=limit
+    )
+
 
 @router.post("/checkpoints/{checkpoint_id}/resume")
 def resume_from_checkpoint(checkpoint_id: str):
@@ -271,9 +306,11 @@ def resume_from_checkpoint(checkpoint_id: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
 @router.post("/sessions/import", response_model=UniversalSessionEnvelope)
 def import_session(req: ImportSessionRequest):
     source = req.source_agent.lower()
+    adapter: BaseSessionAdapter
     if source == "codex":
         adapter = CodexSessionAdapter()
     elif source == "agy":
@@ -285,12 +322,14 @@ def import_session(req: ImportSessionRequest):
     db_mod.db.save_session_envelope(envelope)
     return envelope
 
+
 @router.get("/sessions/{session_id}/envelope", response_model=UniversalSessionEnvelope)
 def get_session_envelope(session_id: str):
     envelope = db_mod.db.get_session_envelope(session_id)
     if not envelope:
         raise HTTPException(status_code=404, detail="Session envelope not found")
     return envelope
+
 
 # Context Engine Endpoints
 class CompileContextRequest(BaseModel):
@@ -302,6 +341,7 @@ class CompileContextRequest(BaseModel):
     anchor_refs: Optional[List[str]] = None
     max_hops: int = 2
     as_of: Optional[str] = None
+
 
 @router.post("/context/compile", response_model=ContextBundle)
 async def compile_context(req: CompileContextRequest):
@@ -316,6 +356,7 @@ async def compile_context(req: CompileContextRequest):
         as_of=req.as_of,
     )
 
+
 @router.get("/context/metrics")
 def get_context_metrics():
     events = db_mod.db.list_events(limit=500)
@@ -323,7 +364,11 @@ def get_context_metrics():
     total_candidate = sum(e.payload.get("candidate_tokens", 0) for e in ctx_events)
     total_selected = sum(e.payload.get("total_tokens", 0) for e in ctx_events)
     total_avoided = sum(e.payload.get("tokens_avoided", 0) for e in ctx_events)
-    overall_ratio = round((total_avoided / total_candidate) * 100.0, 2) if total_candidate > 0 else 0.0
+    overall_ratio = (
+        round((total_avoided / total_candidate) * 100.0, 2)
+        if total_candidate > 0
+        else 0.0
+    )
 
     return {
         "total_compilations": len(ctx_events),
@@ -333,6 +378,7 @@ def get_context_metrics():
         "average_reduction_ratio": overall_ratio,
         "estimated": True,
     }
+
 
 # Analytics & Token Telemetry Endpoints
 class RecordTokenRequest(BaseModel):
@@ -349,6 +395,7 @@ class RecordTokenRequest(BaseModel):
     estimated: bool = True
     metadata: Dict[str, Any] = {}
 
+
 @router.get("/analytics/summary", response_model=AnalyticsSummary)
 def get_analytics_summary(
     project_id: Optional[str] = None,
@@ -356,12 +403,16 @@ def get_analytics_summary(
 ):
     return analytics_engine.get_summary(project_id=project_id, session_id=session_id)
 
+
 @router.get("/analytics/breakdown", response_model=List[BreakdownItem])
 def get_analytics_breakdown(
-    by: str = Query(default="provider", pattern="^(provider|model|agent|project|session)$"),
+    by: str = Query(
+        default="provider", pattern="^(provider|model|agent|project|session)$"
+    ),
     project_id: Optional[str] = None,
 ):
     return analytics_engine.get_breakdown(dimension=by, project_id=project_id)
+
 
 @router.get("/analytics/comparison", response_model=ComparisonSeries)
 def get_analytics_comparison(
@@ -369,6 +420,7 @@ def get_analytics_comparison(
     limit: int = Query(default=15, le=100),
 ):
     return analytics_engine.get_comparison(project_id=project_id, limit=limit)
+
 
 @router.post("/analytics/record", response_model=TokenRecord)
 def record_token_event(req: RecordTokenRequest):
@@ -387,10 +439,12 @@ def record_token_event(req: RecordTokenRequest):
         metadata=req.metadata,
     )
 
+
 # Hybrid Code & Bi-Temporal Knowledge Graph Endpoints
 class ReindexGraphRequest(BaseModel):
     target_path: Optional[str] = None
     commit_sha: Optional[str] = None
+
 
 @router.get("/graph")
 def get_knowledge_graph(
@@ -417,11 +471,15 @@ def get_knowledge_graph(
         status=KGNodeStatus.ACTIVE if (active_only and as_of is None) else None,
         limit=500,
     )
-    edges = db_mod.db.list_kg_edges(active_only=(active_only and as_of is None), limit=1000)
+    edges = db_mod.db.list_kg_edges(
+        active_only=(active_only and as_of is None), limit=1000
+    )
     if as_of is not None:
         nodes = [n for n in nodes if n.created_at <= as_of]
         edges = [
-            e for e in edges if e.valid_from <= as_of and (e.valid_to is None or e.valid_to > as_of)
+            e
+            for e in edges
+            if e.valid_from <= as_of and (e.valid_to is None or e.valid_to > as_of)
         ]
 
     by_kind: Dict[str, int] = {}
@@ -440,6 +498,7 @@ def get_knowledge_graph(
             "by_kind": by_kind,
         },
     }
+
 
 @router.post("/graph/reindex")
 async def reindex_code_graph(req: Optional[ReindexGraphRequest] = None):
@@ -462,6 +521,7 @@ async def reindex_code_graph(req: Optional[ReindexGraphRequest] = None):
         raise HTTPException(status_code=403, detail=str(exc))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
 
 class ConsolidateGraphRequest(BaseModel):
     min_occurrences: int = 2
@@ -517,7 +577,9 @@ def list_graph_rules(status: Optional[str] = None):
         try:
             status_enum = KGNodeStatus(status.strip().lower())
         except ValueError:
-            raise HTTPException(status_code=400, detail=f"Invalid rule status '{status}'")
+            raise HTTPException(
+                status_code=400, detail=f"Invalid rule status '{status}'"
+            )
     rules = knowledge_graph.list_rules(status=status_enum)
     return {"rules": rules, "total": len(rules)}
 
@@ -529,7 +591,9 @@ async def approve_graph_rule(rule_id: str, req: Optional[RuleApproveRequest] = N
     if existing is None:
         raise HTTPException(status_code=404, detail=f"Rule '{rule_id}' not found")
     expected_version = (
-        payload.expected_version if payload.expected_version is not None else existing.version
+        payload.expected_version
+        if payload.expected_version is not None
+        else existing.version
     )
     try:
         updated = knowledge_graph.promote_rule(
@@ -570,7 +634,9 @@ async def archive_graph_rule(rule_id: str, req: Optional[RuleArchiveRequest] = N
     if existing is None:
         raise HTTPException(status_code=404, detail=f"Rule '{rule_id}' not found")
     expected_version = (
-        payload.expected_version if payload.expected_version is not None else existing.version
+        payload.expected_version
+        if payload.expected_version is not None
+        else existing.version
     )
     try:
         updated = knowledge_graph.archive_rule(
@@ -602,5 +668,3 @@ async def archive_graph_rule(rule_id: str, req: Optional[RuleArchiveRequest] = N
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-

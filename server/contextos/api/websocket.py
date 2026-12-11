@@ -1,9 +1,12 @@
 import asyncio
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from contextos.runtime.event_bus import event_bus
+
 from contextos.models.event import EventEnvelope
+from contextos.runtime.event_bus import event_bus
 
 router = APIRouter()
+
 
 class WebSocketConnectionManager:
     def __init__(self):
@@ -29,10 +32,12 @@ class WebSocketConnectionManager:
         for dead in disconnected:
             self.disconnect(dead)
 
+
 manager = WebSocketConnectionManager()
 
 # Hook manager into event_bus so every emitted event is sent over WebSocket
 event_bus.subscribe(lambda event: asyncio.create_task(manager.broadcast_event(event)))
+
 
 @router.websocket("/api/events/ws")
 @router.websocket("/ws/events")
@@ -41,7 +46,7 @@ async def websocket_events_endpoint(websocket: WebSocket):
     try:
         while True:
             # Keep socket alive and accept ping/pong or client commands
-            data = await websocket.receive_text()
+            await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
     except Exception:
