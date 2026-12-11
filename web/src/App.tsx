@@ -29,6 +29,7 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
 
   const [currentTab, setCurrentTab] = useState<NavItem>('dashboard');
+  const [showWorkspace, setShowWorkspace] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
   const [notification, setNotification] = useState<NotificationState | null>(null);
@@ -188,7 +189,10 @@ export function App() {
       {/* 1. Left Sidebar (10 Navigation Items) */}
       <Sidebar
         currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
+        onSelectTab={(tab) => {
+          setCurrentTab(tab);
+          setShowWorkspace(false);
+        }}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
         pendingApprovalsCount={pendingApprovalsCount}
@@ -216,12 +220,44 @@ export function App() {
 
         {/* 3. Main Workspace View Router */}
         <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-          {currentTab === 'dashboard' && activeAgent && (
-            <Workspace
-              activeAgent={activeAgent}
+          {currentTab === 'dashboard' && !showWorkspace && (
+            <DashboardPage
+              agents={agents}
+              memories={memories}
+              checkpoints={checkpoints}
               approvals={approvals}
+              backendStatus={backendStatus}
+              onSelectAgent={(ag) => {
+                setActiveAgent(ag);
+                setShowWorkspace(true);
+              }}
+              onNavigate={(tab) => {
+                setCurrentTab(tab);
+                setShowWorkspace(false);
+              }}
               onResolveApproval={handleResolveApproval}
+              onResumeLatest={handleResumeSession}
             />
+          )}
+
+          {currentTab === 'dashboard' && showWorkspace && activeAgent && (
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="px-4 py-2 border-b border-border/60 bg-card/50 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setShowWorkspace(false)}
+                  className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  ← Back to Dashboard
+                </button>
+                <span className="text-xs font-medium text-foreground">{activeAgent.name}</span>
+              </div>
+              <Workspace
+                activeAgent={activeAgent}
+                approvals={approvals}
+                onResolveApproval={handleResolveApproval}
+              />
+            </div>
           )}
 
           {currentTab === 'agents' && (
@@ -230,6 +266,7 @@ export function App() {
               onSelectAgent={(ag) => {
                 setActiveAgent(ag);
                 setCurrentTab('dashboard');
+                setShowWorkspace(true);
               }}
               onUpdateStatus={handleUpdateAgentStatus}
               onCreateAgent={handleCreateAgent}
