@@ -1,16 +1,17 @@
 import asyncio
 import json
 import time
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 
+from contextos.analytics.engine import analytics_engine
+from contextos.context.compiler import context_compiler
+from contextos.memory.engine import memory_engine
 from contextos.models.agent import AgentRole
 from contextos.models.memory import MemoryType
 from contextos.runtime.supervisor import agent_runtime
-from contextos.memory.engine import memory_engine
-from contextos.context.compiler import context_compiler
-from contextos.analytics.engine import analytics_engine
-from contextos.storage.db import db, DatabaseManager
+from contextos.storage.db import DatabaseManager, db
+
 
 async def run_handoff_simulation():
     print("=== [PHASE 8] Cross-Agent Interoperability & Handoff Test ===")
@@ -89,7 +90,9 @@ async def run_handoff_simulation():
         output_tokens=920,
         estimated=True,
     )
-    print(f"    Session A Tokens: Candidate={tok_a.candidate_tokens}, Selected={tok_a.selected_tokens}, Avoided={tok_a.tokens_avoided} ({round(tok_a.tokens_avoided/tok_a.candidate_tokens*100, 1)}%)")
+    print(
+        f"    Session A Tokens: Candidate={tok_a.candidate_tokens}, Selected={tok_a.selected_tokens}, Avoided={tok_a.tokens_avoided} ({round(tok_a.tokens_avoided / tok_a.candidate_tokens * 100, 1)}%)"
+    )
 
     # Session A completes
     await agent_runtime.stop_agent(agent_a.id)
@@ -97,8 +100,10 @@ async def run_handoff_simulation():
 
     # 2. Handoff Boundary
     print("\n[2] Executing Handoff Boundary to Session B (Google Antigravity / AGY)...")
-    print("    CRITICAL: Zero raw conversation turns or prompt buffers are transmitted to Agent B.")
-    
+    print(
+        "    CRITICAL: Zero raw conversation turns or prompt buffers are transmitted to Agent B."
+    )
+
     agent_b = agent_runtime.create_agent(
         name="Antigravity Senior Reviewer",
         role=AgentRole.REVIEWER,
@@ -123,8 +128,12 @@ async def run_handoff_simulation():
         session_id=session_b_id,
         budget=8000,
     )
-    print(f"    Agent B Context Compiled: {compiled_context.total_tokens} tokens (Budget: {compiled_context.budget})")
-    print(f"    Tokens Avoided: {compiled_context.tokens_avoided} tokens ({compiled_context.reduction_ratio}% reduction)")
+    print(
+        f"    Agent B Context Compiled: {compiled_context.total_tokens} tokens (Budget: {compiled_context.budget})"
+    )
+    print(
+        f"    Tokens Avoided: {compiled_context.tokens_avoided} tokens ({compiled_context.reduction_ratio}% reduction)"
+    )
 
     # Agent B commits Checkpoint B confirming completion
     checkpoint_b = memory_engine.checkpoint(
@@ -136,7 +145,11 @@ async def run_handoff_simulation():
         open_decisions=[],
         context_tokens_used=compiled_context.total_tokens,
         project_id="contextos",
-        metadata={"prior_checkpoint_id": checkpoint_a.id, "verified_by": "AGY", "approval_status": "APPROVED"},
+        metadata={
+            "prior_checkpoint_id": checkpoint_a.id,
+            "verified_by": "AGY",
+            "approval_status": "APPROVED",
+        },
     )
     print(f"    Agent B Checkpoint: {checkpoint_b.id}")
 
@@ -189,7 +202,9 @@ async def run_handoff_simulation():
             "cost_saved_usd": tok_b.cost_saved_usd,
         },
         "cumulative_tokens_avoided": tok_a.tokens_avoided + tok_b.tokens_avoided,
-        "cumulative_cost_saved_usd": round(tok_a.cost_saved_usd + tok_b.cost_saved_usd, 4),
+        "cumulative_cost_saved_usd": round(
+            tok_a.cost_saved_usd + tok_b.cost_saved_usd, 4
+        ),
         "zero_turn_replay_verified": True,
         "state_continuity_verified": True,
     }
@@ -217,11 +232,11 @@ This test verifies cross-agent handoff between two distinct AI runtime agents:
 
 | Metric | Without ContextOS (Raw Replay) | With ContextOS (Distilled Handoff) | Reduction / Savings |
 | :--- | :--- | :--- | :--- |
-| **Session A Tokens** | {tok_a.candidate_tokens:,} tokens | {tok_a.selected_tokens:,} tokens | **{tok_a.tokens_avoided:,} tokens ({round(tok_a.tokens_avoided/tok_a.candidate_tokens*100, 1)}%)** |
-| **Session B Tokens** | {tok_b.candidate_tokens:,} tokens | {tok_b.selected_tokens:,} tokens | **{tok_b.tokens_avoided:,} tokens ({round(tok_b.tokens_avoided/tok_b.candidate_tokens*100, 1)}%)** |
-| **Cumulative Tokens Avoided** | — | — | **{telemetry['cumulative_tokens_avoided']:,} tokens** |
-| **Defensible Cost Saved (USD)** | — | — | **${telemetry['cumulative_cost_saved_usd']:.4f} USD** |
-| **Context Bytes Not Transmitted** | — | — | **~{telemetry['cumulative_tokens_avoided'] * 4 // 1024:,} KB** |
+| **Session A Tokens** | {tok_a.candidate_tokens:,} tokens | {tok_a.selected_tokens:,} tokens | **{tok_a.tokens_avoided:,} tokens ({round(tok_a.tokens_avoided / tok_a.candidate_tokens * 100, 1)}%)** |
+| **Session B Tokens** | {tok_b.candidate_tokens:,} tokens | {tok_b.selected_tokens:,} tokens | **{tok_b.tokens_avoided:,} tokens ({round(tok_b.tokens_avoided / tok_b.candidate_tokens * 100, 1)}%)** |
+| **Cumulative Tokens Avoided** | — | — | **{telemetry["cumulative_tokens_avoided"]:,} tokens** |
+| **Defensible Cost Saved (USD)** | — | — | **${telemetry["cumulative_cost_saved_usd"]:.4f} USD** |
+| **Context Bytes Not Transmitted** | — | — | **~{telemetry["cumulative_tokens_avoided"] * 4 // 1024:,} KB** |
 
 ---
 
@@ -245,6 +260,7 @@ This test verifies cross-agent handoff between two distinct AI runtime agents:
         f.write(report_md)
 
     print(f"    Report written to {out_dir / 'HANDOFF_REPORT.md'}")
+
 
 if __name__ == "__main__":
     asyncio.run(run_handoff_simulation())

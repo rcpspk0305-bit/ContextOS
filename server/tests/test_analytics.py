@@ -1,12 +1,16 @@
-import pytest
 from fastapi.testclient import TestClient
-from contextos.api.app import app
-from contextos.analytics.pricing import get_model_pricing, calculate_token_costs, DEFAULT_PRICING
+
 from contextos.analytics.engine import analytics_engine
+from contextos.analytics.pricing import (
+    DEFAULT_PRICING,
+    calculate_token_costs,
+    get_model_pricing,
+)
+from contextos.api.app import app
 from contextos.storage.db import db
-from contextos.models.analytics import TokenRecord
 
 client = TestClient(app)
+
 
 def test_pricing_model_lookups():
     # Anthropic
@@ -29,6 +33,7 @@ def test_pricing_model_lookups():
 
     # Unknown fallback
     assert get_model_pricing("unknown-model-xyz") == DEFAULT_PRICING
+
 
 def test_calculate_token_costs():
     # gpt-4o: $2.50/M input, $10.00/M output
@@ -65,6 +70,7 @@ def test_calculate_token_costs():
     assert round(cost_with_cache, 4) == 0.12
     assert round(cost_saved_cache, 4) == 0.23
 
+
 def test_record_token_event_and_persistence():
     record = analytics_engine.record_event(
         project_id="test_project",
@@ -87,11 +93,14 @@ def test_record_token_event_and_persistence():
     assert record.cost_saved_usd > 0
 
     # Retrieve from DB
-    records = db.list_token_records(project_id="test_project", session_id="test_sess_01")
+    records = db.list_token_records(
+        project_id="test_project", session_id="test_sess_01"
+    )
     assert any(r.id == record.id for r in records)
     matched = next(r for r in records if r.id == record.id)
     assert matched.estimated is False
     assert matched.tokens_avoided == 42_000
+
 
 def test_analytics_summary_and_breakdowns():
     summary = analytics_engine.get_summary(project_id="test_project")
@@ -103,18 +112,23 @@ def test_analytics_summary_and_breakdowns():
     assert summary.cost_saved_usd > 0.0
 
     # Breakdown by provider
-    providers = analytics_engine.get_breakdown(dimension="provider", project_id="test_project")
+    providers = analytics_engine.get_breakdown(
+        dimension="provider", project_id="test_project"
+    )
     assert len(providers) > 0
     assert any(p.key == "Anthropic" for p in providers)
 
     # Breakdown by model
-    models = analytics_engine.get_breakdown(dimension="model", project_id="test_project")
+    models = analytics_engine.get_breakdown(
+        dimension="model", project_id="test_project"
+    )
     assert any("claude" in m.key.lower() for m in models)
 
     # Comparison series
     comp = analytics_engine.get_comparison(project_id="test_project", limit=5)
     assert len(comp.data_points) >= 1
     assert comp.cumulative_tokens_avoided >= 42_000
+
 
 def test_analytics_api_endpoints():
     # 1. Summary

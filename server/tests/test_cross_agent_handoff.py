@@ -1,14 +1,13 @@
 import pytest
-import json
-from pathlib import Path
+
+from contextos.analytics.engine import analytics_engine
+from contextos.context.compiler import context_compiler
+from contextos.memory.engine import memory_engine
 from contextos.models.agent import AgentRole
 from contextos.models.memory import MemoryType
 from contextos.runtime.supervisor import agent_runtime
-from contextos.memory.engine import memory_engine
-from contextos.memory.adapters import CodexSessionAdapter, AGYSessionAdapter
-from contextos.context.compiler import context_compiler
-from contextos.analytics.engine import analytics_engine
 from contextos.storage.db import db
+
 
 @pytest.mark.asyncio
 async def test_end_to_end_cross_agent_handoff(tmp_path):
@@ -104,7 +103,10 @@ async def test_end_to_end_cross_agent_handoff(tmp_path):
     # Agent B resumes strictly from Checkpoint A without turn replay
     resumption = memory_engine.resume(checkpoint_a.id)
     assert resumption["checkpoint"].id == checkpoint_a.id
-    assert resumption["checkpoint"].active_task == "Implement database connection pooling & retry decorator"
+    assert (
+        resumption["checkpoint"].active_task
+        == "Implement database connection pooling & retry decorator"
+    )
     assert test_file in resumption["checkpoint"].modified_files
     assert len(resumption["decisions"]) >= 1
     assert any(d.id == decision.id for d in resumption["decisions"])

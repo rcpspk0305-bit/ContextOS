@@ -1,24 +1,23 @@
-import pytest
 import tempfile
 from pathlib import Path
-import httpx
 
-from contextos.models.memory import (
-    MemoryType,
-    MemoryItem,
-    DecisionRecord,
-    Checkpoint,
-    UniversalSessionEnvelope,
-)
-from contextos.memory.engine import MemoryEngine
-from contextos.memory.adapters import (
-    CodexSessionAdapter,
-    AGYSessionAdapter,
-    GenericJsonSessionAdapter,
-)
-from contextos.storage.db import DatabaseManager
+import httpx
+import pytest
+
 import contextos.storage.db as db_mod
 from contextos.api.app import create_app
+from contextos.memory.adapters import (
+    AGYSessionAdapter,
+    CodexSessionAdapter,
+    GenericJsonSessionAdapter,
+)
+from contextos.memory.engine import MemoryEngine
+from contextos.models.memory import (
+    MemoryItem,
+    MemoryType,
+)
+from contextos.storage.db import DatabaseManager
+
 
 @pytest.mark.asyncio
 async def test_memory_crud_all_types():
@@ -31,12 +30,36 @@ async def test_memory_crud_all_types():
         try:
             # 1. Test all 6 MemoryTypes
             types_to_test = [
-                (MemoryType.SEMANTIC, "FastAPI uses Pydantic for request validation", ["architecture", "fastapi"]),
-                (MemoryType.EPISODIC, "Deployed build v1.0.2 to staging environment", ["deployment", "staging"]),
-                (MemoryType.DECISION, "Chose SQLite for local zero-dependency storage", ["storage", "adr"]),
-                (MemoryType.TASK, "Implement Phase 4 ContextOS Memory Engine", ["milestone", "phase4"]),
-                (MemoryType.FAILURE, "Port collision on 8000 when starting daemon", ["bug", "network"]),
-                (MemoryType.CODE_REFERENCE, "FileEditorTool in server/contextos/workspace/file_editor_tool.py", ["tools", "code"]),
+                (
+                    MemoryType.SEMANTIC,
+                    "FastAPI uses Pydantic for request validation",
+                    ["architecture", "fastapi"],
+                ),
+                (
+                    MemoryType.EPISODIC,
+                    "Deployed build v1.0.2 to staging environment",
+                    ["deployment", "staging"],
+                ),
+                (
+                    MemoryType.DECISION,
+                    "Chose SQLite for local zero-dependency storage",
+                    ["storage", "adr"],
+                ),
+                (
+                    MemoryType.TASK,
+                    "Implement Phase 4 ContextOS Memory Engine",
+                    ["milestone", "phase4"],
+                ),
+                (
+                    MemoryType.FAILURE,
+                    "Port collision on 8000 when starting daemon",
+                    ["bug", "network"],
+                ),
+                (
+                    MemoryType.CODE_REFERENCE,
+                    "FileEditorTool in server/contextos/workspace/file_editor_tool.py",
+                    ["tools", "code"],
+                ),
             ]
 
             created_ids = []
@@ -88,9 +111,16 @@ async def test_memory_search_and_keyword_relevance():
 
         engine = MemoryEngine()
         try:
-            await engine.remember("Authentication utilizes JWT bearer tokens", tags=["auth"])
-            await engine.remember("Database indexing strategy uses B-tree and full-text FTS5", tags=["db"])
-            await engine.remember("Terminal processes execute in isolated OS process groups", tags=["security"])
+            await engine.remember(
+                "Authentication utilizes JWT bearer tokens", tags=["auth"]
+            )
+            await engine.remember(
+                "Database indexing strategy uses B-tree and full-text FTS5", tags=["db"]
+            )
+            await engine.remember(
+                "Terminal processes execute in isolated OS process groups",
+                tags=["security"],
+            )
 
             # Search by keyword
             results = await engine.recall(query="Authentication")
@@ -118,7 +148,11 @@ def test_decision_records_adr():
                 decision="Adopt SQLite with WAL mode and FTS5 full-text indexing.",
                 consequences="Eliminates remote DB dependencies; simplifies setup for single-tenant local AIOS.",
                 status="accepted",
-                alternatives_considered=["DuckDB", "PostgreSQL", "ChromaDB standalone server"],
+                alternatives_considered=[
+                    "DuckDB",
+                    "PostgreSQL",
+                    "ChromaDB standalone server",
+                ],
                 project_id="contextos",
                 session_id="session_adr_test",
             )
@@ -129,7 +163,9 @@ def test_decision_records_adr():
             # Query decisions
             decisions = engine.get_decisions(project_id="contextos")
             assert len(decisions) == 1
-            assert decisions[0].title == "Use SQLite with FTS5 for Local Context Storage"
+            assert (
+                decisions[0].title == "Use SQLite with FTS5 for Local Context Storage"
+            )
             assert "DuckDB" in decisions[0].alternatives_considered
         finally:
             db_mod.db = old_db
@@ -157,7 +193,10 @@ def test_session_checkpoint_and_resumption():
                 agent_id="ag_coder_01",
                 state_summary="Implemented memory data models and SQLite FTS5 table schemas.",
                 active_task="Wire memory engine to REST routes",
-                modified_files=["server/contextos/models/memory.py", "server/contextos/storage/db.py"],
+                modified_files=[
+                    "server/contextos/models/memory.py",
+                    "server/contextos/storage/db.py",
+                ],
                 open_decisions=["Cache size for FTS5 queries"],
                 context_tokens_used=4200,
             )
@@ -204,7 +243,9 @@ def test_verify_file_references_handles_missing_files_gracefully():
                 metadata={"concept": "pure_logic"},
             )
 
-            results = engine.verify_file_references([item_real, item_missing, item_no_file], ws_root)
+            results = engine.verify_file_references(
+                [item_real, item_missing, item_no_file], ws_root
+            )
             assert len(results) == 3
 
             # Item 1: Real file
@@ -230,8 +271,16 @@ def test_cross_agent_session_adapters():
         "summary": "Migrated from in-memory dictionary to SQLite",
         "messages": [
             {"role": "user", "content": "Refactor the database storage layer."},
-            {"role": "assistant", "content": "I will update db.py to support SQLite.", "tool_calls": [{"id": "tc1", "name": "file_write"}]},
-            {"role": "tool", "content": "File written successfully.", "tool_call_id": "tc1"},
+            {
+                "role": "assistant",
+                "content": "I will update db.py to support SQLite.",
+                "tool_calls": [{"id": "tc1", "name": "file_write"}],
+            },
+            {
+                "role": "tool",
+                "content": "File written successfully.",
+                "tool_call_id": "tc1",
+            },
         ],
         "artifacts": ["server/contextos/storage/db.py"],
         "decisions": ["Used SQLite with WAL mode"],
@@ -263,10 +312,12 @@ def test_cross_agent_session_adapters():
 
     # 4. Generic Adapter
     generic_adapter = GenericJsonSessionAdapter()
-    gen_envelope = generic_adapter.to_universal({
-        "session_id": "gen_1",
-        "turns": ["Hello", {"role": "assistant", "content": "World"}]
-    })
+    gen_envelope = generic_adapter.to_universal(
+        {
+            "session_id": "gen_1",
+            "turns": ["Hello", {"role": "assistant", "content": "World"}],
+        }
+    )
     assert len(gen_envelope.turns) == 2
 
 
@@ -279,13 +330,18 @@ async def test_memory_api_endpoints():
 
         app = create_app()
         try:
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
                 # 1. Create Memory
-                mem_res = await client.post("/api/memories", json={
-                    "content": "Tree-sitter extracts AST symbols without execution",
-                    "type": "semantic",
-                    "tags": ["ast", "parsing"],
-                })
+                mem_res = await client.post(
+                    "/api/memories",
+                    json={
+                        "content": "Tree-sitter extracts AST symbols without execution",
+                        "type": "semantic",
+                        "tags": ["ast", "parsing"],
+                    },
+                )
                 assert mem_res.status_code == 200
                 mem_data = mem_res.json()
                 mem_id = mem_data["id"]
@@ -298,14 +354,17 @@ async def test_memory_api_endpoints():
                 assert len(results) >= 1
 
                 # 3. Create Decision
-                adr_res = await client.post("/api/decisions", json={
-                    "title": "Use Pydantic v2 SettingsConfigDict",
-                    "context": "Pydantic v2 deprecated inner Config class.",
-                    "decision": "Use SettingsConfigDict(env_prefix='CONTEXTOS_')",
-                    "consequences": "Clean type-safe configuration loading.",
-                    "status": "accepted",
-                    "alternatives_considered": ["os.environ direct lookups"],
-                })
+                adr_res = await client.post(
+                    "/api/decisions",
+                    json={
+                        "title": "Use Pydantic v2 SettingsConfigDict",
+                        "context": "Pydantic v2 deprecated inner Config class.",
+                        "decision": "Use SettingsConfigDict(env_prefix='CONTEXTOS_')",
+                        "consequences": "Clean type-safe configuration loading.",
+                        "status": "accepted",
+                        "alternatives_considered": ["os.environ direct lookups"],
+                    },
+                )
                 assert adr_res.status_code == 200
                 assert adr_res.json()["status"] == "accepted"
 
@@ -315,15 +374,18 @@ async def test_memory_api_endpoints():
                 assert len(list_adr.json()) == 1
 
                 # 5. Create Checkpoint
-                chk_res = await client.post("/api/checkpoints", json={
-                    "session_id": "session_api_chk",
-                    "agent_id": "ag_api_01",
-                    "state_summary": "Passed all API endpoints verification",
-                    "active_task": "Prepare Phase 5 context engine",
-                    "modified_files": ["server/contextos/api/routes.py"],
-                    "open_decisions": [],
-                    "context_tokens_used": 3500,
-                })
+                chk_res = await client.post(
+                    "/api/checkpoints",
+                    json={
+                        "session_id": "session_api_chk",
+                        "agent_id": "ag_api_01",
+                        "state_summary": "Passed all API endpoints verification",
+                        "active_task": "Prepare Phase 5 context engine",
+                        "modified_files": ["server/contextos/api/routes.py"],
+                        "open_decisions": [],
+                        "context_tokens_used": 3500,
+                    },
+                )
                 assert chk_res.status_code == 200
                 chk_id = chk_res.json()["id"]
 
@@ -334,17 +396,23 @@ async def test_memory_api_endpoints():
                 assert resume_data["resumed_task"] == "Prepare Phase 5 context engine"
 
                 # 7. Import Session
-                import_res = await client.post("/api/sessions/import", json={
-                    "source_agent": "codex",
-                    "data": {
-                        "session_id": "session_imported",
-                        "title": "Imported Codex Session",
-                        "messages": [
-                            {"role": "user", "content": "What is the status?"},
-                            {"role": "assistant", "content": "All systems operational."},
-                        ],
-                    }
-                })
+                import_res = await client.post(
+                    "/api/sessions/import",
+                    json={
+                        "source_agent": "codex",
+                        "data": {
+                            "session_id": "session_imported",
+                            "title": "Imported Codex Session",
+                            "messages": [
+                                {"role": "user", "content": "What is the status?"},
+                                {
+                                    "role": "assistant",
+                                    "content": "All systems operational.",
+                                },
+                            ],
+                        },
+                    },
+                )
                 assert import_res.status_code == 200
                 imported_env = import_res.json()
                 assert imported_env["source_agent"] == "codex"

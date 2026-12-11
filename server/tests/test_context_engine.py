@@ -1,16 +1,17 @@
-import pytest
 import tempfile
 from pathlib import Path
-import httpx
 
-from contextos.models.context import ContextBudget, ContextTier, ContextBundle
-from contextos.context.tokenizer import count_tokens
-from contextos.context.compressor import ASTCompressor
-from contextos.context.compiler import ContextCompiler
-from contextos.storage.db import DatabaseManager
+import httpx
+import pytest
+
 import contextos.storage.db as db_mod
-from contextos.memory.engine import memory_engine
 from contextos.api.app import create_app
+from contextos.context.compiler import ContextCompiler
+from contextos.context.compressor import ASTCompressor
+from contextos.context.tokenizer import count_tokens
+from contextos.memory.engine import memory_engine
+from contextos.storage.db import DatabaseManager
+
 
 def test_tokenizer_heuristic():
     text = "def hello_world():\n    return 'Hello, ContextOS!'\n"
@@ -18,6 +19,7 @@ def test_tokenizer_heuristic():
     assert tokens > 0
     assert tokens < len(text)
     assert count_tokens("") == 0
+
 
 def test_ast_compressor_python():
     compressor = ASTCompressor()
@@ -61,10 +63,14 @@ def standalone_helper(x: int, y: int) -> int:
 
     assert "class DataPipeline:" in compressed
     assert "def __init__(self, name: str, batch_size: int" in compressed
-    assert "async def process_record(self, record_id: str, payload: dict) -> bool:" in compressed
+    assert (
+        "async def process_record(self, record_id: str, payload: dict) -> bool:"
+        in compressed
+    )
     assert "def standalone_helper(x: int, y: int) -> int:" in compressed
     assert "Heavy implementation lines" not in compressed  # Body pruned
     assert compressed_tokens < raw_tokens
+
 
 def test_ast_compressor_typescript():
     compressor = ASTCompressor()
@@ -102,9 +108,13 @@ export const formatUserName = (profile: UserProfile): string => {
 
     assert "export interface UserProfile" in compressed
     assert "export type AuthState" in compressed
-    assert "export function authenticateUser(token: string): Promise<UserProfile>;" in compressed
+    assert (
+        "export function authenticateUser(token: string): Promise<UserProfile>;"
+        in compressed
+    )
     assert "export const formatUserName" in compressed
     assert compressed_tokens < raw_tokens
+
 
 @pytest.mark.asyncio
 async def test_token_budget_cannot_be_exceeded():
@@ -120,13 +130,17 @@ async def test_token_budget_cannot_be_exceeded():
                 '    """Service documentation."""',
             ]
             for m in range(25):
-                code_lines.extend([
-                    f"    def method_{m}(self, arg1: str, arg2: int) -> bool:",
-                    f'        """Method {m} description."""',
-                    f"        val = '{'x' * 200}'",
-                    f"        return len(val) > 100",
-                ])
-            (ws_root / f"service_{i}.py").write_text("\n".join(code_lines), encoding="utf-8")
+                code_lines.extend(
+                    [
+                        f"    def method_{m}(self, arg1: str, arg2: int) -> bool:",
+                        f'        """Method {m} description."""',
+                        f"        val = '{'x' * 200}'",
+                        "        return len(val) > 100",
+                    ]
+                )
+            (ws_root / f"service_{i}.py").write_text(
+                "\n".join(code_lines), encoding="utf-8"
+            )
 
         test_db = DatabaseManager(Path(tmp_dir) / "test_budget.db")
         old_db = db_mod.db
@@ -158,6 +172,7 @@ async def test_token_budget_cannot_be_exceeded():
         finally:
             db_mod.db = old_db
 
+
 @pytest.mark.asyncio
 async def test_4_tier_partitioning_and_structure():
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -174,7 +189,9 @@ async def test_4_tier_partitioning_and_structure():
         db_mod.db = test_db
 
         # Add memory and decision
-        await memory_engine.remember("Authentication uses session cookies", session_id="test_sess")
+        await memory_engine.remember(
+            "Authentication uses session cookies", session_id="test_sess"
+        )
         memory_engine.record_decision(
             title="Use FastAPI for HTTP API",
             context="Need high-performance asynchronous API.",
@@ -198,7 +215,9 @@ async def test_4_tier_partitioning_and_structure():
             # Verify all 4 tier section headers exist in compiled prompt
             assert "=== TIER 1: SYSTEM INSTRUCTIONS ===" in prompt
             assert "=== TIER 2: ACTIVE TASK & STATE ===" in prompt
-            assert "=== TIER 3: PERSISTENT MEMORY & ARCHITECTURAL DECISIONS ===" in prompt
+            assert (
+                "=== TIER 3: PERSISTENT MEMORY & ARCHITECTURAL DECISIONS ===" in prompt
+            )
             assert "=== TIER 4: WORKSPACE SOURCE CODE & INTERFACES ===" in prompt
 
             # Verify memory and decision appeared
@@ -206,6 +225,7 @@ async def test_4_tier_partitioning_and_structure():
             assert "Authentication uses session cookies" in prompt
         finally:
             db_mod.db = old_db
+
 
 @pytest.mark.asyncio
 async def test_context_api_endpoints():
@@ -216,14 +236,19 @@ async def test_context_api_endpoints():
 
         app = create_app()
         try:
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
                 # 1. Compile Context
-                compile_res = await client.post("/api/context/compile", json={
-                    "intent": "Implement authentication endpoints",
-                    "active_task": "Build JWT middleware and auth router",
-                    "budget": 5000,
-                    "session_id": "session_api_test",
-                })
+                compile_res = await client.post(
+                    "/api/context/compile",
+                    json={
+                        "intent": "Implement authentication endpoints",
+                        "active_task": "Build JWT middleware and auth router",
+                        "budget": 5000,
+                        "session_id": "session_api_test",
+                    },
+                )
                 assert compile_res.status_code == 200
                 bundle_data = compile_res.json()
                 assert bundle_data["total_tokens"] <= 5000

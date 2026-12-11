@@ -1,8 +1,9 @@
 import tempfile
 from pathlib import Path
-import pytest
-from contextos.storage.db import DatabaseManager, db
+
 from contextos.models.agent import AgentRole
+from contextos.storage.db import DatabaseManager, db
+
 
 def test_fresh_database_seeds_canonical_five_roles():
     """
@@ -25,12 +26,14 @@ def test_fresh_database_seeds_canonical_five_roles():
             AgentRole.TESTER,
         }
 
+
 def test_conftest_isolates_db_singleton_from_production():
     """
     Ensure the global db singleton in test runs never points to the live production database.
     """
-    from contextos.config import settings
-    prod_path = (Path(__file__).resolve().parents[2] / ".contextos" / "contextos.db").resolve()
+    prod_path = (
+        Path(__file__).resolve().parents[2] / ".contextos" / "contextos.db"
+    ).resolve()
     current_db_path = Path(db.db_path).resolve()
     assert current_db_path != prod_path, (
         f"Test suite is running against production database: {current_db_path} == {prod_path}"

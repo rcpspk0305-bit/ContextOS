@@ -1,10 +1,12 @@
-import pytest
 import tempfile
 from pathlib import Path
 
+import pytest
+
+import contextos.storage.db as db_mod
 from contextos.mcp.server import create_mcp_server
 from contextos.storage.db import DatabaseManager
-import contextos.storage.db as db_mod
+
 
 @pytest.fixture
 def isolated_mcp_server():
@@ -19,10 +21,12 @@ def isolated_mcp_server():
         finally:
             db_mod.db = old_db
 
+
 @pytest.mark.asyncio
 async def test_mcp_server_initialization(isolated_mcp_server):
     mcp = isolated_mcp_server
     assert mcp.name == "contextos"
+
 
 @pytest.mark.asyncio
 async def test_project_tools(isolated_mcp_server):
@@ -41,13 +45,18 @@ async def test_project_tools(isolated_mcp_server):
     assert status_res["status"] == "healthy"
     assert "git_branch" in status_res
 
+
 @pytest.mark.asyncio
 async def test_memory_and_decision_tools(isolated_mcp_server):
     mcp = isolated_mcp_server
 
     # 1. memory_remember
     rem_tool = mcp._tool_manager.get_tool("memory_remember")
-    item = await rem_tool.fn(content="FastMCP v2 supports stdio and sse", memory_type="semantic", tags=["mcp"])
+    item = await rem_tool.fn(
+        content="FastMCP v2 supports stdio and sse",
+        memory_type="semantic",
+        tags=["mcp"],
+    )
     assert item["id"].startswith("mem_")
     assert "FastMCP" in item["content"]
 
@@ -70,6 +79,7 @@ async def test_memory_and_decision_tools(isolated_mcp_server):
     assert adr["status"] == "accepted"
     assert len(adr["alternatives_considered"]) == 2
 
+
 @pytest.mark.asyncio
 async def test_context_tools(isolated_mcp_server):
     mcp = isolated_mcp_server
@@ -90,6 +100,7 @@ async def test_context_tools(isolated_mcp_server):
     search_tool = mcp._tool_manager.get_tool("context_search")
     c_res = await search_tool.fn(query="security")
     assert isinstance(c_res, list)
+
 
 @pytest.mark.asyncio
 async def test_session_continuity_tools(isolated_mcp_server):
@@ -125,6 +136,7 @@ async def test_session_continuity_tools(isolated_mcp_server):
     assert imported["source_agent"] == "codex"
     assert len(imported["turns"]) == 1
 
+
 @pytest.mark.asyncio
 async def test_agent_and_task_tools(isolated_mcp_server):
     mcp = isolated_mcp_server
@@ -155,6 +167,7 @@ async def test_agent_and_task_tools(isolated_mcp_server):
     task_tool = mcp._tool_manager.get_tool("task_get")
     task_info = await task_tool.fn(agent_id=sub_agent_id)
     assert "Review uncommitted changes" in task_info["task_description"]
+
 
 @pytest.mark.asyncio
 async def test_diff_and_telemetry_tools(isolated_mcp_server):

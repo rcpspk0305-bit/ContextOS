@@ -1,15 +1,16 @@
-import pytest
 import tempfile
 from pathlib import Path
-import httpx
 
+import httpx
+import pytest
+
+import contextos.runtime.supervisor as sup
 from contextos.api.app import create_app
 from contextos.models.agent import AgentStatus
 from contextos.models.approval import ApprovalDecision
 from contextos.storage.db import DatabaseManager
 from contextos.workspace.local import LocalWorkspace
-import contextos.runtime.supervisor as sup
-import contextos.api.routes as routes
+
 
 @pytest.mark.asyncio
 async def test_full_agent_interaction_and_approval_flow():
@@ -41,15 +42,20 @@ async def test_full_agent_interaction_and_approval_flow():
         try:
             app = create_app()
 
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
                 # Step 1: UI/API creates agent
-                create_res = await client.post("/api/agents", json={
-                    "name": "Integration Coder Agent",
-                    "type": "CODER",
-                    "provider": "OpenAI / Codex",
-                    "model": "gpt-4o",
-                    "task": "Execute verification command",
-                })
+                create_res = await client.post(
+                    "/api/agents",
+                    json={
+                        "name": "Integration Coder Agent",
+                        "type": "CODER",
+                        "provider": "OpenAI / Codex",
+                        "model": "gpt-4o",
+                        "task": "Execute verification command",
+                    },
+                )
                 assert create_res.status_code == 200
                 agent_data = create_res.json()
                 agent_id = agent_data["id"]
@@ -61,9 +67,10 @@ async def test_full_agent_interaction_and_approval_flow():
                 assert start_res.json()["status"] == AgentStatus.RUNNING.value
 
                 # Step 3: Agent receives task requiring shell command execution
-                msg_res = await client.post(f"/api/agents/{agent_id}/message", json={
-                    "content": "run echo 'ContextOS Live Verification'"
-                })
+                msg_res = await client.post(
+                    f"/api/agents/{agent_id}/message",
+                    json={"content": "run echo 'ContextOS Live Verification'"},
+                )
                 assert msg_res.status_code == 200
                 msg_data = msg_res.json()
 
@@ -74,7 +81,9 @@ async def test_full_agent_interaction_and_approval_flow():
 
                 # Verify agent state transitioned to WAITING_APPROVAL
                 agent_check = await client.get(f"/api/agents/{agent_id}")
-                assert agent_check.json()["status"] == AgentStatus.WAITING_APPROVAL.value
+                assert (
+                    agent_check.json()["status"] == AgentStatus.WAITING_APPROVAL.value
+                )
 
                 # Verify approval shows up in approvals endpoint
                 approvals_res = await client.get("/api/approvals?status=PENDING")
@@ -91,9 +100,10 @@ async def test_full_agent_interaction_and_approval_flow():
                 assert "tool.approval_required" in event_types
 
                 # Step 5: Approval is accepted by operator
-                resolve_res = await client.post(f"/api/approvals/{approval_id}/resolve", json={
-                    "decision": ApprovalDecision.APPROVE_ONCE.value
-                })
+                resolve_res = await client.post(
+                    f"/api/approvals/{approval_id}/resolve",
+                    json={"decision": ApprovalDecision.APPROVE_ONCE.value},
+                )
                 assert resolve_res.status_code == 200
                 resolve_data = resolve_res.json()
                 assert resolve_data["status"] == "approved_and_executed"
@@ -119,4 +129,3 @@ async def test_full_agent_interaction_and_approval_flow():
             sup.agent_runtime.workspace = old_ws
             sup.agent_runtime.file_editor = old_file_editor
             sup.agent_runtime.terminal = old_terminal
-

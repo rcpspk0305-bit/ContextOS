@@ -1,10 +1,13 @@
-import pytest
 import tempfile
 from pathlib import Path
+
+import pytest
+
 from contextos.models.agent import AgentRole, AgentStatus
 from contextos.runtime.supervisor import AgentRuntime
-from contextos.workspace.local import LocalWorkspace
 from contextos.storage.db import DatabaseManager
+from contextos.workspace.local import LocalWorkspace
+
 
 @pytest.mark.asyncio
 async def test_agent_lifecycle_state_machine():
@@ -15,6 +18,7 @@ async def test_agent_lifecycle_state_machine():
 
         # Patch runtime to use isolated test DB
         import contextos.storage.db as db_mod
+
         old_db = db_mod.db
         db_mod.db = test_db
         try:
@@ -65,6 +69,7 @@ async def test_approval_rejection_flow():
         runtime = AgentRuntime(workspace=LocalWorkspace(root_path=Path(tmp_dir)))
 
         import contextos.storage.db as db_mod
+
         old_db = db_mod.db
         db_mod.db = test_db
         try:
@@ -93,6 +98,7 @@ async def test_approval_rejection_flow():
 
             # Events emitted
             from contextos.models.event import EventType
+
             events = runtime.get_events(agent_id=agent.id)
             completed_events = [e for e in events if e.type == EventType.TOOL_COMPLETED]
             assert len(completed_events) > 0
@@ -108,12 +114,16 @@ def test_approval_policy_risk_matrix():
     policy = ApprovalPolicy()
 
     # 1. Shell commands - dangerous
-    req, risk, _ = policy.evaluate_risk("terminal.execute", {"command": "rm -rf node_modules"})
+    req, risk, _ = policy.evaluate_risk(
+        "terminal.execute", {"command": "rm -rf node_modules"}
+    )
     assert req is True
     assert risk == RiskLevel.CRITICAL
 
     # 2. Shell commands - package install
-    req, risk, _ = policy.evaluate_risk("terminal.execute", {"command": "npm install lodash"})
+    req, risk, _ = policy.evaluate_risk(
+        "terminal.execute", {"command": "npm install lodash"}
+    )
     assert req is True
     assert risk == RiskLevel.HIGH
 
@@ -138,7 +148,7 @@ def test_task_tracker_workflow():
 
     tracker = TaskTrackerTool(
         task_description="Build Auth Subsystem",
-        checklist=["Define User model", "Add JWT middleware", "Write login tests"]
+        checklist=["Define User model", "Add JWT middleware", "Write login tests"],
     )
     summary = tracker.get_progress_summary()
     assert summary["total_items"] == 3
@@ -162,13 +172,15 @@ def test_task_tracker_workflow():
 async def test_event_bus_dispatch_and_persistence():
     import tempfile
     from pathlib import Path
-    from contextos.runtime.event_bus import EventBus
+
     from contextos.models.event import EventEnvelope, EventType
+    from contextos.runtime.event_bus import EventBus
     from contextos.storage.db import DatabaseManager
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         test_db = DatabaseManager(Path(tmp_dir) / "bus.db")
         import contextos.storage.db as db_mod
+
         old_db = db_mod.db
         db_mod.db = test_db
 
@@ -182,7 +194,7 @@ async def test_event_bus_dispatch_and_persistence():
                 agent_id="test_agent",
                 session_id="session_123",
                 type=EventType.AGENT_STARTED,
-                payload={"msg": "Hello Bus"}
+                payload={"msg": "Hello Bus"},
             )
             await bus.emit(test_evt)
 
@@ -195,5 +207,3 @@ async def test_event_bus_dispatch_and_persistence():
             assert persisted[0].agent_id == "test_agent"
         finally:
             db_mod.db = old_db
-
-

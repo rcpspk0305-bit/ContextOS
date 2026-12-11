@@ -1,8 +1,8 @@
-import tempfile
-from pathlib import Path
 import pytest
+
 import contextos.storage.db as db_mod
 from contextos.storage.db import DatabaseManager
+
 
 @pytest.fixture(autouse=True, scope="session")
 def isolate_test_database(tmp_path_factory):
@@ -16,7 +16,9 @@ def isolate_test_database(tmp_path_factory):
     test_db = DatabaseManager(test_db_path)
 
     # Save original db target
-    original_target = db_mod.db.get_target() if hasattr(db_mod.db, "get_target") else db_mod.db
+    original_target = (
+        db_mod.db.get_target() if hasattr(db_mod.db, "get_target") else db_mod.db
+    )
 
     # Redirect proxy target
     if hasattr(db_mod.db, "set_target"):
@@ -24,10 +26,10 @@ def isolate_test_database(tmp_path_factory):
     else:
         db_mod.db = test_db
 
-    import contextos.runtime.supervisor as sup
-    import contextos.memory.engine as mem_eng
     import contextos.analytics.engine as ana_eng
     import contextos.api.routes as routes
+    import contextos.memory.engine as mem_eng
+    import contextos.runtime.supervisor as sup
 
     orig_sup_db = getattr(sup, "db", None)
     sup.db = test_db

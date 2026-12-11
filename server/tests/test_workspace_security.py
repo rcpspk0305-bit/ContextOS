@@ -1,8 +1,11 @@
-import pytest
 import tempfile
 from pathlib import Path
-from contextos.workspace.local import LocalWorkspace
+
+import pytest
+
 from contextos.workspace.file_editor_tool import FileEditorTool
+from contextos.workspace.local import LocalWorkspace
+
 
 def test_path_jailing_prevents_traversal():
     with tempfile.TemporaryDirectory() as tmp_root:
@@ -19,8 +22,13 @@ def test_path_jailing_prevents_traversal():
 
         # Attack: absolute path outside workspace
         with pytest.raises(PermissionError) as exc_info:
-            ws.validate_path("C:\\Windows\\System32\\calc.exe" if Path("C:\\").exists() else "/etc/passwd")
+            ws.validate_path(
+                "C:\\Windows\\System32\\calc.exe"
+                if Path("C:\\").exists()
+                else "/etc/passwd"
+            )
         assert "path traversal" in str(exc_info.value).lower()
+
 
 def test_file_editor_surgical_replace_and_delete():
     with tempfile.TemporaryDirectory() as tmp_root:
@@ -43,6 +51,7 @@ def test_file_editor_surgical_replace_and_delete():
         # 4. Delete file
         editor.delete("src/app.py")
         assert not (Path(tmp_root) / "src" / "app.py").exists()
+
 
 def test_secret_redaction():
     with tempfile.TemporaryDirectory() as tmp_root:
