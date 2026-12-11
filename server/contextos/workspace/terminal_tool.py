@@ -1,13 +1,15 @@
 import os
+import signal
+import subprocess
 import sys
 import time
-import subprocess
-import signal
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Dict, Optional
 
 from contextos.config import settings
+
 from .base import CommandResult
+
 
 class TerminalTool:
     """
@@ -78,15 +80,20 @@ class TerminalTool:
                 stderr_str += f"\n[ContextOS Process Manager] Command timed out after {timeout} seconds."
 
         except Exception as e:
-            stderr_str = f"[ContextOS Execution Error] Failed to launch process: {str(e)}"
+            stderr_str = (
+                f"[ContextOS Execution Error] Failed to launch process: {str(e)}"
+            )
             exit_code = 1
 
         duration_ms = int((time.perf_counter() - start_time) * 1000)
 
         # Truncate output buffer if larger than limit
         max_bytes = settings.MAX_OUTPUT_BYTES
-        if len(stdout_str.encode('utf-8')) > max_bytes:
-            stdout_str = stdout_str[:max_bytes] + "\n...[OUTPUT TRUNCATED: Exceeded 100KB buffer limit]"
+        if len(stdout_str.encode("utf-8")) > max_bytes:
+            stdout_str = (
+                stdout_str[:max_bytes]
+                + "\n...[OUTPUT TRUNCATED: Exceeded 100KB buffer limit]"
+            )
             truncated = True
 
         return CommandResult(

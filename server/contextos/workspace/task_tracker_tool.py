@@ -1,10 +1,13 @@
-from typing import List, Dict, Any, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel
+
 
 class TaskItem(BaseModel):
     id: str
     description: str
     completed: bool = False
+
 
 class TaskTrackerTool:
     """
@@ -14,7 +17,7 @@ class TaskTrackerTool:
     def __init__(self, task_description: str, checklist: Optional[List[str]] = None):
         self.task_description = task_description
         self.items: List[TaskItem] = [
-            TaskItem(id=f"item_{i+1}", description=desc)
+            TaskItem(id=f"item_{i + 1}", description=desc)
             for i, desc in enumerate(checklist or [])
         ]
         self.current_item_index: int = 0
@@ -31,7 +34,11 @@ class TaskTrackerTool:
     def get_progress_summary(self) -> Dict[str, Any]:
         completed = [item.description for item in self.items if item.completed]
         remaining = [item.description for item in self.items if not item.completed]
-        current = self.items[self.current_item_index].description if self.items else self.task_description
+        current = (
+            self.items[self.current_item_index].description
+            if self.items
+            else self.task_description
+        )
 
         return {
             "task_description": self.task_description,

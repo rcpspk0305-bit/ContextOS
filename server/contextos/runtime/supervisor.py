@@ -1,19 +1,25 @@
 import uuid
-import time
 from datetime import datetime, timezone
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
-from contextos.models.agent import Agent, AgentRole, AgentStatus, AgentPermissions, TokenUsage
-from contextos.models.event import EventEnvelope, EventType
-from contextos.models.approval import ApprovalRequest, RiskLevel, ApprovalDecision
 import contextos.storage.db as db_mod
-from contextos.workspace.base import Workspace
-from contextos.workspace.local import LocalWorkspace
-from contextos.workspace.file_editor_tool import FileEditorTool
-from contextos.workspace.terminal_tool import TerminalTool
-from contextos.workspace.task_tracker_tool import TaskTrackerTool
 from contextos.approval.policy import approval_policy
+from contextos.models.agent import (
+    Agent,
+    AgentPermissions,
+    AgentRole,
+    AgentStatus,
+)
+from contextos.models.approval import ApprovalDecision, ApprovalRequest
+from contextos.models.event import EventEnvelope, EventType
+from contextos.workspace.base import Workspace
+from contextos.workspace.file_editor_tool import FileEditorTool
+from contextos.workspace.local import LocalWorkspace
+from contextos.workspace.task_tracker_tool import TaskTrackerTool
+from contextos.workspace.terminal_tool import TerminalTool
+
 from .event_bus import event_bus
+
 
 class AgentRuntime:
     """
@@ -34,7 +40,6 @@ class AgentRuntime:
     @property
     def db(self):
         return db_mod.db
-
 
     # 1. create_agent
     def create_agent(
@@ -134,8 +139,16 @@ class AgentRuntime:
 
         # Parse intent for tool requirement
         # If command or shell execution requested
-        if content.startswith("$") or "run " in content.lower() or "execute " in content.lower():
-            raw_cmd = content[1:].strip() if content.startswith("$") else content.split("run ", 1)[-1].strip()
+        if (
+            content.startswith("$")
+            or "run " in content.lower()
+            or "execute " in content.lower()
+        ):
+            raw_cmd = (
+                content[1:].strip()
+                if content.startswith("$")
+                else content.split("run ", 1)[-1].strip()
+            )
             return await self.request_tool_execution(
                 agent_id=agent.id,
                 action_name="terminal.execute",
@@ -177,8 +190,12 @@ class AgentRuntime:
         )
 
         # Check approval policy
-        requires_approval, risk_level, risk_reason = approval_policy.evaluate_risk(action_name, arguments)
-        is_session_ok = approval_policy.is_session_approved(agent.session_id, action_type)
+        requires_approval, risk_level, risk_reason = approval_policy.evaluate_risk(
+            action_name, arguments
+        )
+        is_session_ok = approval_policy.is_session_approved(
+            agent.session_id, action_type
+        )
 
         if requires_approval and not is_session_ok:
             # Create approval request
@@ -228,7 +245,11 @@ class AgentRuntime:
         return await self._execute_tool_internal(agent.id, action_name, arguments)
 
     # 4. approve_tool
-    async def approve_tool(self, approval_id: str, decision: ApprovalDecision = ApprovalDecision.APPROVE_ONCE) -> Dict[str, Any]:
+    async def approve_tool(
+        self,
+        approval_id: str,
+        decision: ApprovalDecision = ApprovalDecision.APPROVE_ONCE,
+    ) -> Dict[str, Any]:
         approval_req = self.db.get_approval(approval_id)
         if not approval_req:
             raise ValueError(f"Approval request {approval_id} not found")
@@ -237,7 +258,11 @@ class AgentRuntime:
 
         context = self._pending_tool_executions.pop(approval_id, None)
         if not context:
-            return {"status": "resolved", "approval_id": approval_id, "decision": decision.value}
+            return {
+                "status": "resolved",
+                "approval_id": approval_id,
+                "decision": decision.value,
+            }
 
         agent_id = context["agent_id"]
         action_name = context["action_name"]
@@ -290,7 +315,9 @@ class AgentRuntime:
         return {"status": "rejected", "approval_id": approval_id}
 
     # Internal tool execution
-    async def _execute_tool_internal(self, agent_id: str, action_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def _execute_tool_internal(
+        self, agent_id: str, action_name: str, arguments: Dict[str, Any]
+    ) -> Dict[str, Any]:
         agent = self.get_agent(agent_id)
         session_id = agent.session_id if agent else "default_session"
 
@@ -319,7 +346,11 @@ class AgentRuntime:
                     agent_id=agent_id,
                     session_id=session_id,
                     type=EventType.TERMINAL_OUTPUT,
-                    payload={"stdout": cmd_res.stdout, "stderr": cmd_res.stderr, "exit_code": cmd_res.exit_code},
+                    payload={
+                        "stdout": cmd_res.stdout,
+                        "stderr": cmd_res.stderr,
+                        "exit_code": cmd_res.exit_code,
+                    },
                 )
             )
 
@@ -437,7 +468,9 @@ class AgentRuntime:
         return self.db.list_agents()
 
     # 12. get_events
-    def get_events(self, agent_id: Optional[str] = None, limit: int = 100) -> List[EventEnvelope]:
+    def get_events(
+        self, agent_id: Optional[str] = None, limit: int = 100
+    ) -> List[EventEnvelope]:
         return self.db.list_events(agent_id=agent_id, limit=limit)
 
     # 13. get_metrics
@@ -454,5 +487,6 @@ class AgentRuntime:
             "runtime_seconds": agent.runtime_seconds,
             "last_activity_at": agent.last_activity_at.isoformat(),
         }
+
 
 agent_runtime = AgentRuntime()

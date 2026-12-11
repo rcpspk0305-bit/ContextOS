@@ -1,7 +1,9 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional
+
 from pydantic import BaseModel
+
 
 class CommandResult(BaseModel):
     exit_code: int
@@ -10,6 +12,7 @@ class CommandResult(BaseModel):
     duration_ms: int
     timed_out: bool = False
     truncated: bool = False
+
 
 class Workspace(ABC):
     """
@@ -33,12 +36,16 @@ class Workspace(ABC):
         pass
 
     @abstractmethod
-    def execute_command(self, command: str, timeout_seconds: Optional[int] = None) -> CommandResult:
+    def execute_command(
+        self, command: str, timeout_seconds: Optional[int] = None
+    ) -> CommandResult:
         """Executes a command within the sandboxed workspace."""
         pass
 
     @abstractmethod
-    def read_file(self, target_path: str | Path, offset_lines: int = 1, limit_lines: int = 200) -> str:
+    def read_file(
+        self, target_path: str | Path, offset_lines: int = 1, limit_lines: int = 200
+    ) -> str:
         """Reads content from a validated file path."""
         pass
 

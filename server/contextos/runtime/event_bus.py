@@ -1,7 +1,9 @@
 import asyncio
-from typing import Callable, Set, Dict, Any, List
-from contextos.models.event import EventEnvelope, EventType
+from typing import Any, Callable, Set
+
 import contextos.storage.db as db_mod
+from contextos.models.event import EventEnvelope
+
 
 class EventBus:
     """
@@ -51,5 +53,6 @@ class EventBus:
                         pass
             except Exception as e:
                 print(f"[ContextOS EventBus Error] Sync dispatch failed: {e}")
+
 
 event_bus = EventBus()
