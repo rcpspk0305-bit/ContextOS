@@ -39,28 +39,72 @@ ContextOS/
 
 ---
 
-## 3. Backend Daemon Setup
+## 3. Backend Daemon & `contextos` CLI Setup
 
-### 3.1 Install Python Dependencies
+### 3.1 Install Editable Package & CLI
+
+**Windows PowerShell:**
+```powershell
+cd server
+python -m pip install -e ".[test,dev]"
+```
+
+**macOS / Linux:**
 ```bash
 cd server
-pip install fastapi uvicorn pydantic mcp pytest pytest-cov httpx
+python3 -m pip install -e ".[test,dev]"
 ```
 
-### 3.2 Launch the Local AIOS Daemon
-```bash
-# Starts REST API on :8000 and WebSocket on ws://127.0.0.1:8000/ws/events
-python -m uvicorn contextos.api.app:app --host 127.0.0.1 --port 8000 --reload
+### 3.2 Verify Environment (`contextos doctor`)
+
+**Windows PowerShell:**
+```powershell
+contextos doctor --workspace .
 ```
 
-### 3.3 Launch MCP Server in Stdio Mode (For IDEs)
+**macOS / Linux:**
 ```bash
-python -m contextos.main --mcp-stdio
+contextos doctor --workspace .
 ```
 
-### 3.4 Run Automated Backend Tests
+### 3.3 Launch the Local Daemon (`contextos up`)
+
+Starts the FastAPI REST API, `/ws/events`, `/a2a` & `/.well-known/agent-card.json`, and serves `web/dist` when built (pass `--no-web` for API-only mode). Press `Ctrl+C` for clean shutdown and SQLite WAL checkpointing.
+
+**Windows PowerShell:**
+```powershell
+contextos up --workspace . --host 127.0.0.1 --port 8765
+```
+
+**macOS / Linux:**
 ```bash
-python -m pytest tests -v --cov=contextos
+contextos up --workspace . --host 127.0.0.1 --port 8765
+```
+
+### 3.4 Launch MCP Server in Stdio Mode (`contextos mcp`)
+
+Connect Antigravity (AGY), Codex, Cursor, or Claude Desktop directly to the workspace:
+
+**Windows PowerShell:**
+```powershell
+contextos mcp --workspace C:\path\to\your\repo
+```
+
+**macOS / Linux:**
+```bash
+contextos mcp --workspace /path/to/your/repo
+```
+
+### 3.5 Index Workspace & Run Benchmarks
+```bash
+contextos index --workspace .
+contextos bench --output-json benchmark-report.json --output-md benchmark-report.md
+```
+
+### 3.6 Run Automated Backend Quality & Tests
+```bash
+cd server
+ruff check . && ruff format --check . && mypy contextos && lint-imports && pytest -q
 ```
 
 ---
