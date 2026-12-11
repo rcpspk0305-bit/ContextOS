@@ -4,6 +4,7 @@ from contextos.a2a.models import (
     ENVELOPE_MIME_TYPE,
     AgentCapabilities,
     AgentCard,
+    AgentInterface,
     AgentProvider,
     AgentSkill,
 )
@@ -25,6 +26,12 @@ def build_agent_card() -> AgentCard:
             organization="ContextOS",
             url=base_url,
         ),
+        supportedInterfaces=[
+            AgentInterface(
+                url=f"{base_url}/a2a",
+                protocolBinding="JSONRPC",
+            )
+        ],
         capabilities=AgentCapabilities(
             streaming=False,
             pushNotifications=False,

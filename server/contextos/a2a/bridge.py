@@ -318,11 +318,26 @@ class A2ASessionBridge:
             if resumption and resumption.get("checkpoint")
             else session_id
         )
+        # Collect graph anchor refs if present in envelope payload or checkpoint modified_files
+        anchor_refs: list[str] = []
+        raw_anchors = sanitized_payload.get("anchor_refs")
+        if isinstance(raw_anchors, list):
+            anchor_refs.extend(str(a) for a in raw_anchors if a)
+        if resumption and resumption.get("checkpoint"):
+            for mf in resumption["checkpoint"].modified_files:
+                if mf and mf not in anchor_refs:
+                    anchor_refs.append(str(mf))
+        if isinstance(raw_env, dict):
+            for art in raw_env.get("artifacts", []):
+                if art and str(art) not in anchor_refs:
+                    anchor_refs.append(str(art))
+
         bundle = await context_compiler.compile(
             intent=redact_secrets(intent) or active_task,
             active_task=active_task,
             session_id=compile_session,
             budget=budget,
+            anchor_refs=anchor_refs or None,
         )
 
         # 4. Record auditable candidate_tokens vs. dispatched_tokens in analytics/

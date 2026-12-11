@@ -19,6 +19,7 @@ class TaskState(str, Enum):
     INPUT_REQUIRED = "input-required"
     COMPLETED = "completed"
     FAILED = "failed"
+    REJECTED = "rejected"
     CANCELED = "canceled"
 
 
@@ -95,6 +96,11 @@ class AgentSkill(BaseModel):
     )
 
 
+class AgentInterface(BaseModel):
+    url: str
+    protocolBinding: str = "JSONRPC"
+
+
 class AgentCard(BaseModel):
     name: str
     description: str
@@ -102,6 +108,7 @@ class AgentCard(BaseModel):
     version: str
     protocolVersion: str = A2A_PROTOCOL_VERSION
     provider: AgentProvider
+    supportedInterfaces: list[AgentInterface] = Field(default_factory=list)
     capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
     defaultInputModes: list[str] = Field(
         default_factory=lambda: ["text/plain", "application/json", ENVELOPE_MIME_TYPE]

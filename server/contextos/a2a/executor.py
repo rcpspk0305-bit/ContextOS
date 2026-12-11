@@ -91,7 +91,7 @@ class A2ATaskExecutor:
                     or "Action rejected by operator."
                 )
                 task.status = TaskStatus(
-                    state=TaskState.FAILED,
+                    state=TaskState.REJECTED if rejected else TaskState.FAILED,
                     message=A2AMessage(
                         role="agent",
                         contextId=task.contextId,
