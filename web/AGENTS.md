@@ -3,6 +3,7 @@
 ## Commands (run from `web/`)
 
 - Dev server: `npm run dev`
+- Test suite: `npm test`
 - Type check & build: `npm run build`
 - Lint: `npm run lint`
 
