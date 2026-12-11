@@ -29,3 +29,6 @@ test = [
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "e2e: End-to-end cross-protocol integration and conformance tests",
+]
