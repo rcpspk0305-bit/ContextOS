@@ -1,17 +1,16 @@
 from pathlib import Path
-from typing import Optional, List, Dict, Any
-from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
-from contextos.models.memory import (
-    MemoryType,
-    MemoryItem,
-    DecisionRecord,
-    Checkpoint,
-    UniversalSessionEnvelope,
-)
-from contextos.models.event import EventEnvelope, EventType
 import contextos.storage.db as db_mod
+from contextos.models.event import EventEnvelope, EventType
+from contextos.models.memory import (
+    Checkpoint,
+    DecisionRecord,
+    MemoryItem,
+    MemoryType,
+)
 from contextos.runtime.event_bus import event_bus
+
 
 class MemoryEngine:
     """
@@ -132,7 +131,9 @@ class MemoryEngine:
         session_id: Optional[str] = None,
         limit: int = 50,
     ) -> List[DecisionRecord]:
-        return self.db.list_decisions(project_id=project_id, session_id=session_id, limit=limit)
+        return self.db.list_decisions(
+            project_id=project_id, session_id=session_id, limit=limit
+        )
 
     # 5. Checkpoint & Continuity Resumption
     def checkpoint(
@@ -169,14 +170,18 @@ class MemoryEngine:
         chk = self.db.get_checkpoint(checkpoint_id_or_session_id)
         if not chk:
             # 2. Try finding latest checkpoint for the session
-            checkpoints = self.db.list_checkpoints(session_id=checkpoint_id_or_session_id, limit=1)
+            checkpoints = self.db.list_checkpoints(
+                session_id=checkpoint_id_or_session_id, limit=1
+            )
             if checkpoints:
                 chk = checkpoints[0]
 
         if not chk:
             raise ValueError(f"No checkpoint found for '{checkpoint_id_or_session_id}'")
 
-        decisions = self.get_decisions(project_id=chk.project_id, session_id=chk.session_id)
+        decisions = self.get_decisions(
+            project_id=chk.project_id, session_id=chk.session_id
+        )
 
         return {
             "checkpoint": chk,
@@ -190,12 +195,16 @@ class MemoryEngine:
         }
 
     # 6. Verify File References (deleted/missing file handling)
-    def verify_file_references(self, memory_items: List[MemoryItem], workspace_root: Path) -> List[Dict[str, Any]]:
+    def verify_file_references(
+        self, memory_items: List[MemoryItem], workspace_root: Path
+    ) -> List[Dict[str, Any]]:
         results = []
         for item in memory_items:
             file_path_str = item.metadata.get("file_path") or item.metadata.get("path")
             if not file_path_str:
-                results.append({"memory_id": item.id, "has_file": False, "exists": True})
+                results.append(
+                    {"memory_id": item.id, "has_file": False, "exists": True}
+                )
                 continue
 
             full_path = (workspace_root / file_path_str).resolve()
@@ -206,12 +215,15 @@ class MemoryEngine:
                 item.metadata["status"] = "file_missing"
                 self.db.save_memory(item)
 
-            results.append({
-                "memory_id": item.id,
-                "file_path": file_path_str,
-                "exists": exists,
-                "status": "valid" if exists else "file_missing",
-            })
+            results.append(
+                {
+                    "memory_id": item.id,
+                    "file_path": file_path_str,
+                    "exists": exists,
+                    "status": "valid" if exists else "file_missing",
+                }
+            )
         return results
+
 
 memory_engine = MemoryEngine()

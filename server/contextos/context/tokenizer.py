@@ -1,12 +1,11 @@
-import re
-from typing import Optional
-
 _tiktoken_encoder = None
 try:
-    import tiktoken
+    import tiktoken  # type: ignore[import-not-found]
+
     _tiktoken_encoder = tiktoken.get_encoding("cl100k_base")
 except Exception:
     _tiktoken_encoder = None
+
 
 def count_tokens(text: str) -> int:
     """

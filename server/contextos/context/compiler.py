@@ -1,24 +1,24 @@
 import hashlib
 import os
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
-from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
+from contextos.analytics.engine import analytics_engine
+from contextos.config import settings
+from contextos.context.compressor import ast_compressor
+from contextos.context.tokenizer import count_tokens
+from contextos.memory.engine import memory_engine
+from contextos.memory.knowledge_graph import knowledge_graph
 from contextos.models.context import (
     ContextBudget,
-    ContextTier,
-    ContextItem,
     ContextBundle,
+    ContextItem,
+    ContextTier,
 )
 from contextos.models.event import EventEnvelope, EventType
 from contextos.models.graph import KGNode, KGNodeKind, KGNodeStatus, KGRelation
-from contextos.analytics.engine import analytics_engine
-from contextos.context.tokenizer import count_tokens
-from contextos.context.compressor import ast_compressor
-from contextos.memory.engine import memory_engine
-from contextos.memory.knowledge_graph import knowledge_graph
 from contextos.runtime.event_bus import event_bus
-from contextos.config import settings
+
 
 class ContextCompiler:
     """
@@ -77,7 +77,9 @@ class ContextCompiler:
         sys_tokens = count_tokens(sys_text)
         if sys_tokens > budget_obj.system_budget:
             approx_chars = int(budget_obj.system_budget * 3.8)
-            sys_text = sys_text[:approx_chars] + "\n[System instructions truncated to budget]"
+            sys_text = (
+                sys_text[:approx_chars] + "\n[System instructions truncated to budget]"
+            )
             sys_tokens = count_tokens(sys_text)
 
         sys_item = ContextItem(
@@ -97,7 +99,9 @@ class ContextCompiler:
                 nodes=graph_result.nodes,
                 edges=graph_result.edges,
                 hop_distances=graph_result.hop_distances,
-                budget=max(0, budget_obj.system_budget - tier_counts[ContextTier.SYSTEM.value]),
+                budget=max(
+                    0, budget_obj.system_budget - tier_counts[ContextTier.SYSTEM.value]
+                ),
                 as_of=as_of,
             )
             items.extend(tier0_items)
@@ -109,7 +113,9 @@ class ContextCompiler:
         task_tokens = count_tokens(task_content)
         if task_tokens > budget_obj.task_budget:
             approx_chars = int(budget_obj.task_budget * 3.8)
-            task_content = task_content[:approx_chars] + "\n[Task description truncated to budget]"
+            task_content = (
+                task_content[:approx_chars] + "\n[Task description truncated to budget]"
+            )
             task_tokens = count_tokens(task_content)
 
         task_item = ContextItem(
@@ -127,10 +133,12 @@ class ContextCompiler:
         graph_failure_items: List[ContextItem] = []
         graph_failure_tokens = 0
         if graph_result is not None:
-            graph_failure_items, graph_failure_tokens, fail_cand = self._pack_graph_tier3_failures(
-                nodes=graph_result.nodes,
-                hop_distances=graph_result.hop_distances,
-                budget=budget_obj.memory_budget,
+            graph_failure_items, graph_failure_tokens, fail_cand = (
+                self._pack_graph_tier3_failures(
+                    nodes=graph_result.nodes,
+                    hop_distances=graph_result.hop_distances,
+                    budget=budget_obj.memory_budget,
+                )
             )
             items.extend(graph_failure_items)
             tier_counts[ContextTier.MEMORY.value] += graph_failure_tokens
@@ -139,28 +147,34 @@ class ContextCompiler:
         mem_items_packed, mem_tokens = await self._pack_memory_tier(
             intent=intent,
             session_id=session_id,
-            budget=max(0, budget_obj.memory_budget - tier_counts[ContextTier.MEMORY.value]),
+            budget=max(
+                0, budget_obj.memory_budget - tier_counts[ContextTier.MEMORY.value]
+            ),
         )
         items.extend(mem_items_packed)
         tier_counts[ContextTier.MEMORY.value] += mem_tokens
 
         # --- TIER 4 / GRAPH TIER 2: SOURCE & 1-2 HOP SYMBOL AST SIGNATURES (50%) ---
         if graph_result is not None:
-            graph_sym_items, graph_sym_tokens, sym_cand = self._pack_graph_tier2_symbols(
-                nodes=graph_result.nodes,
-                hop_distances=graph_result.hop_distances,
-                budget=budget_obj.source_budget,
+            graph_sym_items, graph_sym_tokens, sym_cand = (
+                self._pack_graph_tier2_symbols(
+                    nodes=graph_result.nodes,
+                    hop_distances=graph_result.hop_distances,
+                    budget=budget_obj.source_budget,
+                )
             )
             items.extend(graph_sym_items)
             tier_counts[ContextTier.SOURCE.value] += graph_sym_tokens
             candidate_graph_tokens += sym_cand
             candidate_source_tokens = sym_cand
         else:
-            source_items_packed, source_tokens, candidate_source_tokens = self._pack_source_tier(
-                intent=intent,
-                active_task=active_task,
-                workspace_root=ws_root,
-                budget=budget_obj.source_budget,
+            source_items_packed, source_tokens, candidate_source_tokens = (
+                self._pack_source_tier(
+                    intent=intent,
+                    active_task=active_task,
+                    workspace_root=ws_root,
+                    budget=budget_obj.source_budget,
+                )
             )
             items.extend(source_items_packed)
             tier_counts[ContextTier.SOURCE.value] += source_tokens
@@ -254,7 +268,8 @@ class ContextCompiler:
         governs_sources = {
             e.source_id
             for e in edges
-            if e.relation == KGRelation.GOVERNS and (as_of is not None or e.valid_to is None)
+            if e.relation == KGRelation.GOVERNS
+            and (as_of is not None or e.valid_to is None)
         }
         eligible: List[KGNode] = []
         for node in nodes:
@@ -263,19 +278,27 @@ class ContextCompiler:
             # Strictly exclude proposed rules from Tier 0; require approved active status
             if node.kind == KGNodeKind.RULE and node.status != KGNodeStatus.ACTIVE:
                 continue
-            if node.kind == KGNodeKind.ADR and as_of is None and node.status != KGNodeStatus.ACTIVE:
+            if (
+                node.kind == KGNodeKind.ADR
+                and as_of is None
+                and node.status != KGNodeStatus.ACTIVE
+            ):
                 continue
             hop = hop_distances.get(node.id, 99)
             if hop <= 2 and (node.id in governs_sources or hop <= 1):
                 eligible.append(node)
 
-        eligible.sort(key=lambda n: (hop_distances.get(n.id, 99), n.kind.value, n.canonical_ref))
+        eligible.sort(
+            key=lambda n: (hop_distances.get(n.id, 99), n.kind.value, n.canonical_ref)
+        )
 
         packed: List[ContextItem] = []
         spent = 0
         cand_total = 0
         for node in eligible:
-            summary = node.metadata.get("decision") or node.metadata.get("rule") or node.title
+            summary = (
+                node.metadata.get("decision") or node.metadata.get("rule") or node.title
+            )
             text = f"[TIER0:{node.kind.value.upper()}] {node.canonical_ref} — {node.title}: {summary}"
             tokens = count_tokens(text)
             cand_total += tokens
@@ -357,7 +380,9 @@ class ContextCompiler:
     ) -> Tuple[List[ContextItem], int, int]:
         """Tier 3: Historical failure and episodic nodes attached to neighborhood symbols."""
         fail_nodes = [
-            n for n in nodes if n.kind in (KGNodeKind.FAILURE, KGNodeKind.ENVELOPE, KGNodeKind.TASK)
+            n
+            for n in nodes
+            if n.kind in (KGNodeKind.FAILURE, KGNodeKind.ENVELOPE, KGNodeKind.TASK)
         ]
         fail_nodes.sort(key=lambda n: (hop_distances.get(n.id, 99), n.canonical_ref))
 
@@ -365,7 +390,11 @@ class ContextCompiler:
         spent = 0
         cand_total = 0
         for node in fail_nodes:
-            details = node.metadata.get("details") or node.metadata.get("summary") or node.title
+            details = (
+                node.metadata.get("details")
+                or node.metadata.get("summary")
+                or node.title
+            )
             text = f"[{node.kind.value.upper()}] {node.canonical_ref}: {details}"
             tokens = count_tokens(text)
             cand_total += tokens
@@ -453,20 +482,44 @@ class ContextCompiler:
 
         # 1. Discover candidate files
         candidates: List[Tuple[str, str, int]] = []  # (rel_path, content, raw_tokens)
-        ignore_dirs = {".git", "node_modules", "__pycache__", "dist", ".pytest_cache", ".gemini", "build"}
+        ignore_dirs = {
+            ".git",
+            "node_modules",
+            "__pycache__",
+            "dist",
+            ".pytest_cache",
+            ".gemini",
+            "build",
+        }
 
         for root, dirs, files in os.walk(workspace_root):
-            dirs[:] = [d for d in dirs if d not in ignore_dirs and not d.startswith(".")]
+            dirs[:] = [
+                d for d in dirs if d not in ignore_dirs and not d.startswith(".")
+            ]
             for file in files:
                 ext = Path(file).suffix.lower()
-                if ext in (".py", ".ts", ".tsx", ".js", ".jsx", ".json", ".md", ".sql", ".toml", ".yaml", ".yml"):
+                if ext in (
+                    ".py",
+                    ".ts",
+                    ".tsx",
+                    ".js",
+                    ".jsx",
+                    ".json",
+                    ".md",
+                    ".sql",
+                    ".toml",
+                    ".yaml",
+                    ".yml",
+                ):
                     full_p = Path(root) / file
                     try:
                         # Skip files larger than 1MB
                         if full_p.stat().st_size > 1024 * 1024:
                             continue
                         content = full_p.read_text(encoding="utf-8", errors="replace")
-                        rel_path = str(full_p.relative_to(workspace_root)).replace("\\", "/")
+                        rel_path = str(full_p.relative_to(workspace_root)).replace(
+                            "\\", "/"
+                        )
                         t_count = count_tokens(content)
                         candidate_tokens_total += t_count
                         candidates.append((rel_path, content, t_count))
@@ -536,7 +589,9 @@ class ContextCompiler:
                 continue
 
             # Attempt Minimal Outline / Summary
-            outline = f"# {rel_path} (Interface summary - {len(content.splitlines())} lines)"
+            outline = (
+                f"# {rel_path} (Interface summary - {len(content.splitlines())} lines)"
+            )
             out_tokens = count_tokens(outline)
             if out_tokens <= remaining_budget:
                 packed.append(
@@ -569,8 +624,16 @@ class ContextCompiler:
                 by_tier[it.tier].append(it)
 
         # Tier 0 (Governing ADRs & Approved Rules when graph-routed)
-        tier0_items = [it for it in by_tier[ContextTier.SYSTEM] if it.metadata.get("graph_tier") == 0]
-        tier1_items = [it for it in by_tier[ContextTier.SYSTEM] if it.metadata.get("graph_tier") != 0]
+        tier0_items = [
+            it
+            for it in by_tier[ContextTier.SYSTEM]
+            if it.metadata.get("graph_tier") == 0
+        ]
+        tier1_items = [
+            it
+            for it in by_tier[ContextTier.SYSTEM]
+            if it.metadata.get("graph_tier") != 0
+        ]
 
         if tier0_items:
             sections.append("=== TIER 0: GOVERNING ADRS & APPROVED RULES ===")
@@ -594,7 +657,9 @@ class ContextCompiler:
 
         # Tier 3
         if by_tier[ContextTier.MEMORY]:
-            sections.append("=== TIER 3: PERSISTENT MEMORY & ARCHITECTURAL DECISIONS ===")
+            sections.append(
+                "=== TIER 3: PERSISTENT MEMORY & ARCHITECTURAL DECISIONS ==="
+            )
             for item in by_tier[ContextTier.MEMORY]:
                 sections.append(f"• {item.content}")
             sections.append("")
@@ -607,5 +672,6 @@ class ContextCompiler:
                 sections.append(f"{header}\n{item.content}\n")
 
         return "\n".join(sections)
+
 
 context_compiler = ContextCompiler()

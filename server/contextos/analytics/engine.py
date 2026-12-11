@@ -1,16 +1,16 @@
-from typing import Optional, List, Dict, Any
-from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
+from contextos.analytics.pricing import calculate_token_costs
 from contextos.models.analytics import (
-    TokenRecord,
     AnalyticsSummary,
     BreakdownItem,
     ComparisonDataPoint,
     ComparisonSeries,
+    TokenRecord,
 )
-from contextos.analytics.pricing import calculate_token_costs
-from contextos.storage.db import db
 from contextos.models.event import EventType
+from contextos.storage.db import db
+
 
 class AnalyticsEngine:
     def __init__(self):
@@ -134,7 +134,9 @@ class AnalyticsEngine:
             cum_with += rec.cost_with_usd
             cum_saved += rec.cost_saved_usd
 
-        overall_ratio = round((cum_avoid / cum_cand) * 100.0, 2) if cum_cand > 0 else 0.0
+        overall_ratio = (
+            round((cum_avoid / cum_cand) * 100.0, 2) if cum_cand > 0 else 0.0
+        )
         bytes_avoided = cum_avoid * 4
 
         return ComparisonSeries(
@@ -195,7 +197,11 @@ class AnalyticsEngine:
                         output_tokens=0,
                         cache_hit_tokens=0,
                         estimated=True,
-                        metadata={"event_id": ev.id, "intent": ev.payload.get("intent")},
+                        metadata={
+                            "event_id": ev.id,
+                            "intent": ev.payload.get("intent"),
+                        },
                     )
+
 
 analytics_engine = AnalyticsEngine()

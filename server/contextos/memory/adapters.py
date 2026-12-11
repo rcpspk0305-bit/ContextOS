@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
-from typing import Dict, Any, List, Optional
-from datetime import datetime, timezone
+from typing import Any, Dict, List
 
 from contextos.models.memory import UniversalSessionEnvelope, UniversalTurn
+
 
 class BaseSessionAdapter(ABC):
     """Abstract base class for cross-agent conversation session format translation."""
@@ -109,7 +109,8 @@ class AGYSessionAdapter(BaseSessionAdapter):
                         text_chunks.append(f"[Thought: {part['thought']}]")
                     if "call_mcp_tool" in part or "function_call" in part:
                         tc = part.get("call_mcp_tool") or part.get("function_call")
-                        tool_calls.append(tc)
+                        if isinstance(tc, dict):
+                            tool_calls.append(tc)
 
             content = "\n".join(text_chunks)
             universal_turns.append(

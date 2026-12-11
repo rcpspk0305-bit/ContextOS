@@ -9,7 +9,6 @@ MODEL_PRICING: Dict[str, Tuple[float, float]] = {
     "claude-3-haiku-20240307": (0.25, 1.25),
     "claude-3-opus": (15.00, 75.00),
     "claude-3-opus-20240229": (15.00, 75.00),
-
     # OpenAI
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
@@ -18,13 +17,11 @@ MODEL_PRICING: Dict[str, Tuple[float, float]] = {
     "o1-mini": (3.00, 12.00),
     "gpt-4-turbo": (10.00, 30.00),
     "gpt-3.5-turbo": (0.50, 1.50),
-
     # Google
     "gemini-1.5-pro": (1.25, 5.00),
     "gemini-1.5-flash": (0.075, 0.30),
     "gemini-2.0-flash": (0.10, 0.40),
     "gemini-ultra": (2.50, 10.00),
-
     # Local / Open Source (Free compute cost for tokens)
     "llama3": (0.0, 0.0),
     "llama-3.3-70b": (0.0, 0.0),
@@ -37,6 +34,7 @@ MODEL_PRICING: Dict[str, Tuple[float, float]] = {
 
 DEFAULT_PRICING: Tuple[float, float] = (2.00, 8.00)
 
+
 def get_model_pricing(model: str) -> Tuple[float, float]:
     """Return (prompt_price_per_m, completion_price_per_m) for given model string."""
     m_lower = model.lower().strip()
@@ -48,6 +46,7 @@ def get_model_pricing(model: str) -> Tuple[float, float]:
         if key in m_lower:
             return MODEL_PRICING[key]
     return DEFAULT_PRICING
+
 
 def calculate_token_costs(
     model: str,
@@ -72,7 +71,9 @@ def calculate_token_costs(
     cached_discount_rate = prompt_price_per_token * 0.5
 
     # Cost without ContextOS (Raw candidate repository dump + full outputs)
-    cost_without = (candidate_tokens * prompt_price_per_token) + (output_tokens * completion_price_per_token)
+    cost_without = (candidate_tokens * prompt_price_per_token) + (
+        output_tokens * completion_price_per_token
+    )
 
     # Cost with ContextOS (Budget-selected tokens - cached discount + outputs)
     uncached_selected = max(0, selected_tokens - cache_hit_tokens)

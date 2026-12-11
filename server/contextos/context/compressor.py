@@ -1,7 +1,7 @@
 import ast
 import re
 from pathlib import Path
-from typing import Optional, Dict, Any
+
 
 class ASTCompressor:
     """
@@ -69,7 +69,9 @@ class ASTCompressor:
             elif isinstance(node, ast.Assign):
                 # Include constant or type alias assignments
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and (target.id.isupper() or target.id == "__all__"):
+                    if isinstance(target, ast.Name) and (
+                        target.id.isupper() or target.id == "__all__"
+                    ):
                         try:
                             lines.append(f"{target.id} = {ast.unparse(node.value)}")
                         except Exception:
@@ -78,13 +80,15 @@ class ASTCompressor:
         compressed = "\n".join(lines).strip()
         return compressed if compressed else code[:400] + "\n# ... [truncated]"
 
-    def _format_py_function(self, node: ast.AST, indent: str = "") -> str:
+    def _format_py_function(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef, indent: str = ""
+    ) -> str:
         prefix = "async def " if isinstance(node, ast.AsyncFunctionDef) else "def "
         try:
             args = ast.unparse(node.args)
         except Exception:
             args = "..."
-        returns = f" -> {ast.unparse(node.returns)}" if getattr(node, "returns", None) else ""
+        returns = f" -> {ast.unparse(node.returns)}" if node.returns is not None else ""
         header = f"{indent}{prefix}{node.name}({args}){returns}:"
 
         doc = ast.get_docstring(node)
@@ -96,7 +100,10 @@ class ASTCompressor:
 
     def _regex_compress_python(self, code: str) -> str:
         """Fallback regex extraction for invalid/incomplete Python syntax."""
-        pattern = re.compile(r"^[ \t]*(class\s+\w+.*?:|async\s+def\s+\w+.*?:|def\s+\w+.*?:)", re.MULTILINE)
+        pattern = re.compile(
+            r"^[ \t]*(class\s+\w+.*?:|async\s+def\s+\w+.*?:|def\s+\w+.*?:)",
+            re.MULTILINE,
+        )
         matches = pattern.findall(code)
         if matches:
             return "\n".join(f"{m}\n    ..." for m in matches)
@@ -107,7 +114,10 @@ class ASTCompressor:
         lines = []
 
         # 1. Interfaces
-        for m in re.finditer(r"export\s+interface\s+(\w+)(?:<.*?>)?(?:\s+extends\s+[^{]+)?\s*\{([^}]+)\}", code):
+        for m in re.finditer(
+            r"export\s+interface\s+(\w+)(?:<.*?>)?(?:\s+extends\s+[^{]+)?\s*\{([^}]+)\}",
+            code,
+        ):
             name = m.group(1)
             lines.append(f"export interface {name} {{ ... }}")
 
@@ -118,18 +128,27 @@ class ASTCompressor:
             lines.append(f"export type {name} = {val[:60]}...")
 
         # 3. Classes and exported components
-        for m in re.finditer(r"export\s+(?:default\s+)?class\s+(\w+)(?:<.*?>)?(?:\s+extends\s+\w+)?(?:\s+implements\s+[^{]+)?", code):
+        for m in re.finditer(
+            r"export\s+(?:default\s+)?class\s+(\w+)(?:<.*?>)?(?:\s+extends\s+\w+)?(?:\s+implements\s+[^{]+)?",
+            code,
+        ):
             lines.append(f"{m.group(0)} {{ ... }}")
 
         # 4. Functions
-        for m in re.finditer(r"export\s+(?:async\s+)?function\s+(\w+)(?:<.*?>)?\s*\((.*?)\)(?:\s*:\s*([^{]+))?", code):
+        for m in re.finditer(
+            r"export\s+(?:async\s+)?function\s+(\w+)(?:<.*?>)?\s*\((.*?)\)(?:\s*:\s*([^{]+))?",
+            code,
+        ):
             fn_name = m.group(1)
             params = m.group(2)
             ret = f": {m.group(3).strip()}" if m.group(3) else ""
             lines.append(f"export function {fn_name}({params}){ret};")
 
         # 5. Exported const arrow functions
-        for m in re.finditer(r"export\s+const\s+(\w+)\s*(?::\s*([^=]+))?\s*=\s*(?:async\s*)?\((.*?)\)(?:\s*:\s*([^=]+))?\s*=>", code):
+        for m in re.finditer(
+            r"export\s+const\s+(\w+)\s*(?::\s*([^=]+))?\s*=\s*(?:async\s*)?\((.*?)\)(?:\s*:\s*([^=]+))?\s*=>",
+            code,
+        ):
             const_name = m.group(1)
             params = m.group(3)
             ret = f": {m.group(4).strip()}" if m.group(4) else ""
@@ -149,9 +168,12 @@ class ASTCompressor:
     def compress_config(self, content: str) -> str:
         """Truncates config to top 25 lines."""
         lines = content.splitlines()[:25]
-        return "\n".join(lines) + ("\n# ... [truncated]" if len(content.splitlines()) > 25 else "")
+        return "\n".join(lines) + (
+            "\n# ... [truncated]" if len(content.splitlines()) > 25 else ""
+        )
 
     def compress_generic(self, content: str) -> str:
         return content[:500] + ("\n... [truncated]" if len(content) > 500 else "")
+
 
 ast_compressor = ASTCompressor()
